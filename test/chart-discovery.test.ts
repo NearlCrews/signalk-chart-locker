@@ -1,7 +1,7 @@
 // test/chart-discovery.test.ts
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtemp, mkdir, writeFile, rm, rename, stat, symlink, unlink } from 'node:fs/promises'
+import { mkdtemp, mkdir, utimes, writeFile, rm, rename, stat, symlink, unlink } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { ChartRegistry } from '../src/charts/chart-registry.js'
@@ -436,6 +436,10 @@ test('stop invalidates an in-flight scan before it can repopulate a cleared regi
   const handle = await startDiscovery({ chartsDir: dir, registry, decode })
   try {
     await writeFile(file, buildPmtilesFixture({ maxZoom: 2 }))
+    // Both fixtures have the same size, so a coarse file clock could leave the archive looking
+    // unchanged, and the second decode this test waits for would never start.
+    const later = new Date(Date.now() + 60_000)
+    await utimes(file, later, later)
     const rescan = handle.rescan()
     await scanStarted
     const stopped = handle.stop()
