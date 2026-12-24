@@ -22,9 +22,9 @@ import {
   NumberInput,
   RangeInput,
   splitLabeledFieldControlProps,
+  UnitText,
   useNumberDraft
 } from 'signalk-nearlcrews-ui'
-import UnitText from './UnitText.js'
 
 interface Props {
   /** Visible field label. */

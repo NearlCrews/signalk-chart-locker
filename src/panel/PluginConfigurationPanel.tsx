@@ -6,7 +6,7 @@
  */
 
 import type * as React from 'react'
-import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Badge,
   Banner,
@@ -30,6 +30,7 @@ import {
   StatusIndicator,
   Text,
   TextInput,
+  UnitText,
   usePanelAnnouncer,
   useResetDrafts,
   useUnsavedChangesGuard
@@ -44,7 +45,6 @@ import {
 } from 'signalk-nearlcrews-ui/composites'
 import StatusBar from './components/StatusBar.js'
 import RangeField from './components/RangeField.js'
-import { UnitValue } from './components/UnitText.js'
 import { PANEL_AGE_TICK_MS } from './age-tick.js'
 import type { ConfigGroup } from './config-changes.js'
 import { BYTE_UNITS, ONE_DECIMAL, splitBytes } from './format-bytes.js'
@@ -430,10 +430,9 @@ function PanelBody ({ configuration, save }: Props): React.ReactElement {
   // Built once per scan result, so the memoized warning banner skips the renders an edit causes.
   const invalidChartDetails = useMemo(() => (
     <>
-      {/* Stack wraps each child in its own list item, so these are bare fragments. */}
       <Stack as='ul' gap={1}>
         {invalidCharts.slice(0, MAX_LISTED_INVALID_CHARTS).map((item) => (
-          <Fragment key={item.fileName}><Code>{item.fileName}</Code>: {item.error}</Fragment>
+          <li key={item.fileName}><Code>{item.fileName}</Code>: {item.error}</li>
         ))}
       </Stack>
       {invalidChartCount > MAX_LISTED_INVALID_CHARTS
@@ -659,10 +658,11 @@ function PanelBody ({ configuration, save }: Props): React.ReactElement {
                             <tbody>
                               {stats.bySource.map((source) => {
                                 const slow = stats.upstream[source.source]?.slow === true
+                                const { value, unit } = splitBytes(source.bytes)
                                 return (
                                   <tr key={source.source}>
                                     <TableCell><Code>{source.source}</Code></TableCell>
-                                    <TableCell numeric><UnitValue {...splitBytes(source.bytes)} /></TableCell>
+                                    <TableCell numeric><UnitText wrap='nowrap' value={value} unit={unit ?? ''} /></TableCell>
                                     <TableCell numeric>{source.rows.toLocaleString()}</TableCell>
                                     <TableCell><Badge tone={slow ? 'warning' : 'neutral'}>{slow ? 'Slow' : 'Normal'}</Badge></TableCell>
                                   </tr>
@@ -708,7 +708,7 @@ function PanelBody ({ configuration, save }: Props): React.ReactElement {
           {freeGiB !== null
             ? (
                 <Text as='p' tone='muted' size='sm'>
-                  <UnitValue tone='muted' size='sm' value={ONE_DECIMAL.format(freeGiB)} unit={BYTE_UNITS.GiB} /> free on the {storage === 'external' ? 'external cache filesystem' : 'Signal K data filesystem'}.
+                  <UnitText wrap='nowrap' tone='muted' size='sm' value={ONE_DECIMAL.format(freeGiB)} unit={BYTE_UNITS.GiB} /> free on the {storage === 'external' ? 'external cache filesystem' : 'Signal K data filesystem'}.
                 </Text>
               )
             : null}
