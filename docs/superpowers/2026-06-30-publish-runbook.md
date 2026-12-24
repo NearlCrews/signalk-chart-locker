@@ -58,7 +58,7 @@ cargo fmt --check
 cargo test --locked --workspace --all-features
 cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
 cargo build --locked --release --bin tilecache --all-features
-cargo install cargo-audit --version 0.22.2 --locked
+cargo install cargo-audit --version 0.23.0 --locked
 cargo audit --file Cargo.lock
 cd ..
 TILECACHE_BIN="$PWD/container/target/release/tilecache" npm run test:node-rust-contract

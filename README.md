@@ -25,7 +25,7 @@ sizes are read aloud as words, and short number boxes are sized for the digits t
 The plugin keeps a scroll-tile retention you changed since startup through every container recovery
 and restart, applies a `signalk-pmtiles-plugin` toggle made while the tile cache was starting, and
 answers 503 rather than a misleading conflict while it is stopped. The tile-cache container now
-builds on Rust 1.99.0 over Debian 13. It returns cleared space to the filesystem in large steps
+builds on Rust 1.100.1 over Debian 13. It returns cleared space to the filesystem in large steps
 rather than one page at a time, checks its control token before it reads a request body, and reports
 disk pressure the way its write gate measures it.
 
@@ -102,9 +102,10 @@ tiles. A standalone install of Binnacle is unaffected.
   saved-region create and re-download recovery, plus the regions and chart-management panels.
   Binnacle 0.15.3 and older do not accept Chart Locker's recovery-pending response.
 
-On secured Signal K servers that expose scoped plugin routers, chart tiles, styles, readiness checks,
-and PMTiles files are available to authenticated `readonly`, `readwrite`, and administrator users.
-Servers without that router API preserve the legacy public-read routes required by chart clients.
+On a secured Signal K server 2.31 or newer, chart tiles, styles, readiness checks, and PMTiles files
+are available to authenticated `readonly`, `readwrite`, and administrator users. An older secured
+server limits every plugin route to administrators, so chart clients there need an administrator
+session.
 Saving regions, changing cache settings, reverse geocoding, and editing chart metadata always
 require an administrator session. Signal K servers with security disabled expose the read routes
 without a login.
@@ -233,7 +234,7 @@ routes and validation limits.
 ## Development
 
 This project targets Node.js 22 or newer. The Rust container is a Cargo workspace under
-`container/` and uses the pinned Rust 1.99.0 toolchain. TypeScript compilation uses the 7.0 native
+`container/` and uses the pinned Rust 1.100.1 toolchain. TypeScript compilation uses the 7.0 native
 compiler, while ESLint's type-aware parser uses the TypeScript 6 compiler API compatibility package.
 ESLint remains on the latest 9.x release until neostandard and eslint-plugin-react support ESLint 10.
 
@@ -259,7 +260,7 @@ cd container
 cargo test --locked --workspace --all-features
 cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
 cargo build --locked --release --bin tilecache --all-features
-cargo install cargo-audit --version 0.22.2 --locked
+cargo install cargo-audit --version 0.23.0 --locked
 cargo audit --file Cargo.lock
 cd ..
 TILECACHE_BIN="$PWD/container/target/release/tilecache" npm run test:node-rust-contract

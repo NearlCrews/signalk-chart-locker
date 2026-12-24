@@ -58,6 +58,7 @@
     "libc",
     "libgcc",
     "libm",
+    "libsqlite",
     "libuv",
     "MapLibre",
     "maxzoom",
@@ -89,6 +90,7 @@
     "rustls",
     "RUSTSEC",
     "SBOM",
+    "serde",
     "SignalK",
     "signalk",
     "sigstore",
@@ -108,6 +110,7 @@
     "unstorable",
     "viewports",
     "webpack",
+    "webpki",
     "WebView",
     "zizmor",
     "zizmorcore"

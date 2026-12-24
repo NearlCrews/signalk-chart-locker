@@ -350,10 +350,13 @@ function PanelBody ({ configuration, save }: Props): React.ReactElement {
   }, [pending])
   const advancedInvalid = advancedProblems > 0
   const [advancedOpen, setAdvancedOpen] = useState(advancedInvalid)
+  const [wasAdvancedInvalid, setWasAdvancedInvalid] = useState(advancedInvalid)
 
-  useEffect(() => {
+  // Adjusted while rendering, not in an effect, so a new problem never paints behind a closed section.
+  if (advancedInvalid !== wasAdvancedInvalid) {
+    setWasAdvancedInvalid(advancedInvalid)
     if (advancedInvalid) setAdvancedOpen(true)
-  }, [advancedInvalid])
+  }
 
   const runAction = useCallback(<T, >(
     key: PanelAction,
@@ -435,9 +438,9 @@ function PanelBody ({ configuration, save }: Props): React.ReactElement {
       </Stack>
       {invalidChartCount > MAX_LISTED_INVALID_CHARTS
         ? (
-          <Text as='p' size='sm'>
-            {formatCount(invalidChartCount - MAX_LISTED_INVALID_CHARTS, 'more file')} not listed.
-          </Text>
+            <Text as='p' size='sm'>
+              {formatCount(invalidChartCount - MAX_LISTED_INVALID_CHARTS, 'more file')} not listed.
+            </Text>
           )
         : null}
     </>
@@ -535,146 +538,146 @@ function PanelBody ({ configuration, save }: Props): React.ReactElement {
               // One live status that stays mounted from the loading line through a failure, so the
               // failure text is announced as an update to a region that already existed. The loading
               // line it mounts with is not news, so it shows at once.
-              <StatusIndicator
-                tone={cache.error === null ? 'neutral' : 'warning'}
-                live='polite'
-                deferFirstMessage={false}
-              >
-                {cache.error === null
-                  ? 'Loading cache statistics…'
-                  : `Cache statistics unavailable: ${cache.error}. The next poll will retry automatically.`}
-              </StatusIndicator>
+                <StatusIndicator
+                  tone={cache.error === null ? 'neutral' : 'warning'}
+                  live='polite'
+                  deferFirstMessage={false}
+                >
+                  {cache.error === null
+                    ? 'Loading cache statistics…'
+                    : `Cache statistics unavailable: ${cache.error}. The next poll will retry automatically.`}
+                </StatusIndicator>
               )
             : (
-              <>
-                <MessageBanner slot='cacheRefreshFailed' text={texts.cacheRefreshFailed} />
-                <MetricGrid>
-                  {([
-                    ['Used', stats.bytes],
-                    ['Capacity', stats.cap],
-                    ['Saved regions', stats.pinnedBytes],
-                    ['Scroll cache', stats.scrollBytes],
-                    ['Region headroom', stats.regionsFreeBytes],
-                    ['Filesystem free', stats.availableBytes]
-                  ] as const).map(([label, bytes]) => {
-                    const { value, unit } = splitBytes(bytes)
-                    return <Metric key={label} label={label} value={value} unit={unit} />
-                  })}
-                </MetricGrid>
+                <>
+                  <MessageBanner slot='cacheRefreshFailed' text={texts.cacheRefreshFailed} />
+                  <MetricGrid>
+                    {([
+                      ['Used', stats.bytes],
+                      ['Capacity', stats.cap],
+                      ['Saved regions', stats.pinnedBytes],
+                      ['Scroll cache', stats.scrollBytes],
+                      ['Region headroom', stats.regionsFreeBytes],
+                      ['Filesystem free', stats.availableBytes]
+                    ] as const).map(([label, bytes]) => {
+                      const { value, unit } = splitBytes(bytes)
+                      return <Metric key={label} label={label} value={value} unit={unit} />
+                    })}
+                  </MetricGrid>
 
-                <NumberField
-                  label='Scroll cache retention'
-                  unit='days'
-                  // A box sized for the few digits it holds, the width the cap's exact-value box
-                  // already takes, rather than one stretched across the row as if for a path.
-                  controlWidth='fixed'
-                  layout='inline'
-                  min={SCROLL_CACHE_TTL_MIN_DAYS}
-                  max={SCROLL_CACHE_TTL_MAX_DAYS}
-                  integer
-                  // Clearing the box restores the shipped default rather than committing the
-                  // minimum, because the minimum here is 0, which turns age-based removal off
-                  // entirely. An emptied field is not a request to disable the sweep.
-                  fallback={SCROLL_CACHE_TTL_DEFAULT_DAYS}
-                  value={ttlDraft}
-                  onValueChange={setTtlDraft}
-                  // Only its own operation takes the field away: clearing the scroll cache has
-                  // nothing to do with retention and must not disable a field the operator is using.
-                  disabled={pendingAction === 'retention'}
-                  description='Unpinned tiles older than this are removed by the background sweep. Set 0 to disable age-based removal.'
-                />
+                  <NumberField
+                    label='Scroll cache retention'
+                    unit='days'
+                    // A box sized for the few digits it holds, the width the cap's exact-value box
+                    // already takes, rather than one stretched across the row as if for a path.
+                    controlWidth='fixed'
+                    layout='inline'
+                    min={SCROLL_CACHE_TTL_MIN_DAYS}
+                    max={SCROLL_CACHE_TTL_MAX_DAYS}
+                    integer
+                    // Clearing the box restores the shipped default rather than committing the
+                    // minimum, because the minimum here is 0, which turns age-based removal off
+                    // entirely. An emptied field is not a request to disable the sweep.
+                    fallback={SCROLL_CACHE_TTL_DEFAULT_DAYS}
+                    value={ttlDraft}
+                    onValueChange={setTtlDraft}
+                    // Only its own operation takes the field away: clearing the scroll cache has
+                    // nothing to do with retention and must not disable a field the operator is using.
+                    disabled={pendingAction === 'retention'}
+                    description='Unpinned tiles older than this are removed by the background sweep. Set 0 to disable age-based removal.'
+                  />
 
-                {/* 12 px rather than the default 8, so three adjacent buttons stay comfortably
+                  {/* 12 px rather than the default 8, so three adjacent buttons stay comfortably
                     separate under a gloved finger on a nav-station tablet. */}
-                <Cluster gap={3}>
-                  <Button
-                    variant='primary'
-                    {...actionProps(
-                      'retention',
-                      ttlDraft === stats.ttlDays ? describeRetentionUnchanged(stats.ttlDays) : undefined
-                    )}
-                    onClick={() => runAction(
-                      'retention',
-                      () => cache.setTtlDays(ttlDraft),
-                      () => announceOutcome(describeRetention(ttlDraft))
-                    )}
-                  >
-                    Apply retention
-                  </Button>
-                  {/* Every action, not only its own: this opens a confirmation, and a confirmation
+                  <Cluster gap={3}>
+                    <Button
+                      variant='primary'
+                      {...actionProps(
+                        'retention',
+                        ttlDraft === stats.ttlDays ? describeRetentionUnchanged(stats.ttlDays) : undefined
+                      )}
+                      onClick={() => runAction(
+                        'retention',
+                        () => cache.setTtlDays(ttlDraft),
+                        () => announceOutcome(describeRetention(ttlDraft))
+                      )}
+                    >
+                      Apply retention
+                    </Button>
+                    {/* Every action, not only its own: this opens a confirmation, and a confirmation
                       raised over work already running would ask about a state that is moving. */}
-                  <Button
-                    ariaDisabled={pendingAction !== null}
-                    disabledReason={busyReason}
-                    onClick={() => setClearScrollConfirmation(true)}
-                  >
-                    Clear scroll cache
-                  </Button>
-                  <Button
-                    {...actionProps('refresh-cache')}
-                    onClick={() => runAction(
-                      'refresh-cache',
-                      cache.refresh,
-                      () => announceOutcome('Cache statistics refreshed.')
-                    )}
-                  >
-                    Refresh
-                  </Button>
-                </Cluster>
+                    <Button
+                      ariaDisabled={pendingAction !== null}
+                      disabledReason={busyReason}
+                      onClick={() => setClearScrollConfirmation(true)}
+                    >
+                      Clear scroll cache
+                    </Button>
+                    <Button
+                      {...actionProps('refresh-cache')}
+                      onClick={() => runAction(
+                        'refresh-cache',
+                        cache.refresh,
+                        () => announceOutcome('Cache statistics refreshed.')
+                      )}
+                    >
+                      Refresh
+                    </Button>
+                  </Cluster>
 
-                <InlineConfirm
-                  open={clearScrollConfirmation}
-                  busy={pendingAction !== null || cache.busy}
-                  title='Clear scroll cache?'
-                  message='Every unpinned scroll tile will be removed. Saved-region tiles will be kept.'
-                  confirmLabel='Clear scroll cache'
-                  onCancel={() => setClearScrollConfirmation(false)}
-                  onConfirm={() => runAction('clear-scroll', cache.clearScroll, () => {
-                    setClearScrollConfirmation(false)
-                    announceOutcome('Scroll cache cleared.')
-                  })}
-                />
+                  <InlineConfirm
+                    open={clearScrollConfirmation}
+                    busy={pendingAction !== null || cache.busy}
+                    title='Clear scroll cache?'
+                    message='Every unpinned scroll tile will be removed. Saved-region tiles will be kept.'
+                    confirmLabel='Clear scroll cache'
+                    onCancel={() => setClearScrollConfirmation(false)}
+                    onConfirm={() => runAction('clear-scroll', cache.clearScroll, () => {
+                      setClearScrollConfirmation(false)
+                      announceOutcome('Scroll cache cleared.')
+                    })}
+                  />
 
-                {/*
+                  {/*
                   * The shared Table rather than DataGrid: the data-grid entry point pulls
                   * react-aria-components and react-stately into the remote, measured at 103 KiB gzip
                   * against a few KiB for this markup. The breakdown is bounded at 256 sources and is
                   * usually two or three, so nothing here needs sorting or virtualization.
                   */}
-                {stats.bySource.length > 0
-                  ? (
-                    <TableScrollRegion aria-label='Cache usage by chart source'>
-                      <Table caption='Cache usage by chart source' captionVisibility='hidden'>
-                        <thead>
-                          <tr>
-                            <TableHeaderCell>Source</TableHeaderCell>
-                            <TableHeaderCell numeric>Usage</TableHeaderCell>
-                            <TableHeaderCell numeric>Tiles</TableHeaderCell>
-                            <TableHeaderCell>Upstream</TableHeaderCell>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {stats.bySource.map((source) => {
-                            const slow = stats.upstream[source.source]?.slow === true
-                            return (
-                              <tr key={source.source}>
-                                <TableCell><Code>{source.source}</Code></TableCell>
-                                <TableCell numeric><UnitValue {...splitBytes(source.bytes)} /></TableCell>
-                                <TableCell numeric>{source.rows.toLocaleString()}</TableCell>
-                                <TableCell><Badge tone={slow ? 'warning' : 'neutral'}>{slow ? 'Slow' : 'Normal'}</Badge></TableCell>
+                  {stats.bySource.length > 0
+                    ? (
+                        <TableScrollRegion aria-label='Cache usage by chart source'>
+                          <Table caption='Cache usage by chart source' captionVisibility='hidden'>
+                            <thead>
+                              <tr>
+                                <TableHeaderCell>Source</TableHeaderCell>
+                                <TableHeaderCell numeric>Usage</TableHeaderCell>
+                                <TableHeaderCell numeric>Tiles</TableHeaderCell>
+                                <TableHeaderCell>Upstream</TableHeaderCell>
                               </tr>
-                            )
-                          })}
-                        </tbody>
-                      </Table>
-                    </TableScrollRegion>
-                    )
-                  : null}
+                            </thead>
+                            <tbody>
+                              {stats.bySource.map((source) => {
+                                const slow = stats.upstream[source.source]?.slow === true
+                                return (
+                                  <tr key={source.source}>
+                                    <TableCell><Code>{source.source}</Code></TableCell>
+                                    <TableCell numeric><UnitValue {...splitBytes(source.bytes)} /></TableCell>
+                                    <TableCell numeric>{source.rows.toLocaleString()}</TableCell>
+                                    <TableCell><Badge tone={slow ? 'warning' : 'neutral'}>{slow ? 'Slow' : 'Normal'}</Badge></TableCell>
+                                  </tr>
+                                )
+                              })}
+                            </tbody>
+                          </Table>
+                        </TableScrollRegion>
+                      )
+                    : null}
 
-                <Text as='p' tone='muted' size='sm'>
-                  Diagnostics: {formatCount(stats.diagnostics.cacheOperationErrors, 'cache error')}, {formatCount(stats.diagnostics.diskPressureEvents, 'disk-pressure event')}, and {formatCount(stats.diagnostics.warmRejections, 'rejected warm request')}.
-                </Text>
-              </>
+                  <Text as='p' tone='muted' size='sm'>
+                    Diagnostics: {formatCount(stats.diagnostics.cacheOperationErrors, 'cache error')}, {formatCount(stats.diagnostics.diskPressureEvents, 'disk-pressure event')}, and {formatCount(stats.diagnostics.warmRejections, 'rejected warm request')}.
+                  </Text>
+                </>
               )}
         </Stack>
       </Section>
@@ -704,9 +707,9 @@ function PanelBody ({ configuration, save }: Props): React.ReactElement {
           />
           {freeGiB !== null
             ? (
-              <Text as='p' tone='muted' size='sm'>
-                <UnitValue tone='muted' size='sm' value={ONE_DECIMAL.format(freeGiB)} unit={BYTE_UNITS.GiB} /> free on the {storage === 'external' ? 'external cache filesystem' : 'Signal K data filesystem'}.
-              </Text>
+                <Text as='p' tone='muted' size='sm'>
+                  <UnitValue tone='muted' size='sm' value={ONE_DECIMAL.format(freeGiB)} unit={BYTE_UNITS.GiB} /> free on the {storage === 'external' ? 'external cache filesystem' : 'Signal K data filesystem'}.
+                </Text>
               )
             : null}
           <MessageBanner slot='externalCacheFallback' text={texts.externalCacheFallback} />
@@ -760,21 +763,21 @@ function PanelBody ({ configuration, save }: Props): React.ReactElement {
           </LabeledField>
           {chartsDirectoryEmpty
             ? (
-              <EmptyState
-                title='No charts found'
-                description={`Put .pmtiles files in ${chartsDirectory} under the Signal K configuration directory, then rescan. Vector (MVT) and raster (PNG, JPEG, WebP, and AVIF) archives are all supported.`}
-                action={rescanButton}
-              />
+                <EmptyState
+                  title='No charts found'
+                  description={`Put .pmtiles files in ${chartsDirectory} under the Signal K configuration directory, then rescan. Vector (MVT) and raster (PNG, JPEG, WebP, and AVIF) archives are all supported.`}
+                  action={rescanButton}
+                />
               )
             : null}
           {charts.discovery !== null && !chartsDirectoryEmpty
             ? (
-              <Text as='p' tone='muted' size='sm'>
-                {describeChartCounts(charts.discovery.valid, invalidChartCount)}.{' '}
-                {charts.discovery.lastScanAt === null
-                  ? 'Not scanned yet.'
-                  : <>Last scanned <RelativeAge since={charts.discovery.lastScanAt} tickMs={PANEL_AGE_TICK_MS} />.</>}
-              </Text>
+                <Text as='p' tone='muted' size='sm'>
+                  {describeChartCounts(charts.discovery.valid, invalidChartCount)}.{' '}
+                  {charts.discovery.lastScanAt === null
+                    ? 'Not scanned yet.'
+                    : <>Last scanned <RelativeAge since={charts.discovery.lastScanAt} tickMs={PANEL_AGE_TICK_MS} />.</>}
+                </Text>
               )
             : null}
           {/*
