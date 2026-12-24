@@ -21,7 +21,7 @@ function describePlugin (): { document: OpenApiDocument, mounted: string[] } {
   const plugin = createPlugin(fakeApp() as never)
   const mounted: string[] = []
   const record = (method: string) => (path: string) => {
-    mounted.push(`${method} ${path.replace(/:(\w+)/g, '{$1}').replace('*', '{path}')}`)
+    mounted.push(`${method} ${path.replace(/:(\w+)/g, '{$1}').replace(/\*/g, '{path}')}`)
   }
   plugin.registerWithRouter?.({ get: record('get'), post: record('post'), delete: record('delete') } as never)
   return { document: plugin.getOpenApi?.() as OpenApiDocument, mounted }
