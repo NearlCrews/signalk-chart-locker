@@ -22,10 +22,12 @@ permissions:
 
 jobs:
   plugin-ci:
-    uses: SignalK/signalk-server/.github/workflows/plugin-ci.yml@faab2be886fa7d52f926e7d2acf91c910623d4d7 # master 2026-10-04
+    uses: SignalK/signalk-server/.github/workflows/plugin-ci.yml@40e02eadf761d77fa20ae4df453c20ed80e6941e # master 2026-12-05
     with:
       build-command: npm run build
       # Declared rather than inherited: the reusable workflow's defaults can change under us, and
-      # naming them pins the commands and the desktop Node matrix.
+      # naming them pins the commands, the platforms, and the desktop Node matrix. A pull request
+      # runs Node 22 only, and the push to main runs the full matrix.
       test-command: npm test
-      node-versions: '["22", "24"]'
+      platforms: '["linux", "linux-arm64", "macos", "windows"]'
+      node-versions: ${{ github.event_name == 'pull_request' && '["22"]' || '["22", "24", "26"]' }}

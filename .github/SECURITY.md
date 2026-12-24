@@ -70,7 +70,7 @@ Run a security audit:
 ```bash
 npm audit
 cd container
-cargo install cargo-audit --version 0.22.2 --locked
+cargo install cargo-audit --version 0.23.0 --locked
 cargo audit --file Cargo.lock
 ```
 

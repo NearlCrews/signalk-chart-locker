@@ -23,6 +23,16 @@ for (const path of workflowPaths) {
   if (checkoutCount !== disabledCredentialCount) {
     failures.push(`${path} must disable persisted credentials for every checkout.`)
   }
+  // GitHub switches off a workflow that has a schedule after 60 quiet days, and it then stops
+  // running on pushes and pull requests too, so a scheduled workflow may have neither trigger.
+  const triggers = /^on:\n((?: {2}.*\n|\n)*)/m.exec(workflow)?.[1] ?? ''
+  if (/^ {2}schedule:/m.test(triggers) && /^ {2}(?:push|pull_request):/m.test(triggers)) {
+    failures.push(`${path} must not combine a schedule with push or pull_request; call it from weekly.yml.`)
+  }
+  // A called workflow sees its caller's name in github.workflow.
+  if (/^ {2}workflow_call:/m.test(triggers) && /^ {2}group: \$\{\{ github\.workflow/m.test(workflow)) {
+    failures.push(`${path} must name its own concurrency group, or a call would cancel its caller.`)
+  }
 }
 
 const ci = await readRepositoryFile('.github/workflows/ci.yml')
@@ -33,6 +43,11 @@ for (const expected of ['node: [22, 24]', 'npm run test:browser:cross', 'npm run
 const pluginCi = await readRepositoryFile('.github/workflows/plugin-ci.yml')
 if (!pluginCi.includes('SignalK/signalk-server/.github/workflows/plugin-ci.yml@')) {
   failures.push('plugin-ci.yml must retain the official Signal K reusable workflow.')
+}
+
+const weekly = await readRepositoryFile('.github/workflows/weekly.yml')
+for (const expected of ['schedule:', 'npm audit', 'cargo audit', './.github/workflows/codeql.yml', './.github/workflows/workflow-security.yml']) {
+  if (!weekly.includes(expected)) failures.push(`weekly.yml must retain ${expected}.`)
 }
 
 const publish = await readRepositoryFile('.github/workflows/publish.yml')
@@ -53,6 +68,9 @@ for (const expected of [
   '.release-tooling/scripts/verify-npm-registry.mjs'
 ]) {
   if (!publish.includes(expected)) failures.push(`publish.yml must retain ${expected}.`)
+}
+if (/NODE_AUTH_TOKEN|NPM_TOKEN/.test(publish)) {
+  failures.push('publish.yml must use npm trusted publishing, not a stored npm token.')
 }
 const npmClients = new Set([...publish.matchAll(/npm install --global npm@(\S+)/g)].map((match) => match[1]))
 if (npmClients.size !== 1) failures.push('publish.yml must install the same npm client in every job.')

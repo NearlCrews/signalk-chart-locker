@@ -1,22 +1,23 @@
 name: CodeQL
 
-# Static analysis over the TypeScript plugin and panel sources. The Rust container has its own
-# clippy and cargo-audit gates in ci.yml, so only the JavaScript and TypeScript language pack runs.
+# Static analysis over the TypeScript plugin and panel sources, and over these workflows. The Rust
+# container has its own clippy and cargo-audit gates in ci.yml.
 
 on:
   push:
     branches: [main]
   pull_request:
     branches: [main]
-  schedule:
-    # Weekly scan on the default branch (Mondays at 07:00 UTC).
-    - cron: '0 7 * * 1'
+  # weekly.yml calls this workflow, so new queries reach unchanged code.
+  workflow_call:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # A called workflow sees its caller's name in github.workflow, so a group
+  # built from it would cancel the caller.
+  group: codeql-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -25,13 +26,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
+      contents: read
       security-events: write
       packages: read
 
     strategy:
       fail-fast: false
       matrix:
-        language: [javascript-typescript]
+        language: [actions, javascript-typescript]
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -39,12 +41,12 @@ jobs:
           persist-credentials: false
 
       - name: Initialize CodeQL
-        uses: github/codeql-action/init@2892aa5e19bbd11bc0cff5427e3b750a04d9e3c2 # v4.38.2
+        uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           languages: ${{ matrix.language }}
           queries: security-extended
 
       - name: Perform CodeQL Analysis
-        uses: github/codeql-action/analyze@2892aa5e19bbd11bc0cff5427e3b750a04d9e3c2 # v4.38.2
+        uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           category: "/language:${{ matrix.language }}"
