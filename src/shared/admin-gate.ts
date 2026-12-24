@@ -1,6 +1,7 @@
 /**
- * Admin-gate the plugin's /api subtree, once per app. Plugin routers receive no authentication by
- * default, so every /api route sits behind the server's admin middleware. This helper installs that gate
+ * Admin-gate the plugin's /api subtree, once per app. A secured server already limits plugin routes to
+ * administrators, but newer servers let a plugin open single routes to other users. This second gate keeps
+ * every /api route administrator-only whatever access a route declares. This helper installs that gate
  * exactly once per app and reports whether it is in place, so a caller mounts its route only when the gate
  * holds: a route that cannot be gated fails CLOSED (unmounted) rather than answering unauthenticated
  * callers. On an unsecured Signal K server every client is treated as admin, the standard Signal K behavior.
