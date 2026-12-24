@@ -150,18 +150,52 @@ interface ProviderHolder {
   isActive: () => boolean
 }
 
-// Register the v2 provider and the v1 routes once per app, so an enable, disable, then re-enable
-// cycle does not throw a duplicate-provider error. A mutable holder lets a recreated plugin factory
-// rebind the permanent provider and routes to its new live registry.
+// The v1 routes are mounted once per app, because Express has no way to remove them. A mutable holder
+// lets a recreated plugin factory rebind the permanent routes to its new live registry.
 const registeredApps = new WeakMap<object, ProviderHolder>()
 
+/** The value at a dotted property path of a chart, or undefined when any step is not its own property. */
+function propertyValue (resource: ChartResource, property: string): unknown {
+  return property.split('.').reduce<unknown>(
+    (value, key) => typeof value === 'object' && value !== null && Object.hasOwn(value, key) ? (value as Record<string, unknown>)[key] : undefined,
+    resource
+  )
+}
+
 /**
+ * Call this on every start. The server drops a plugin's resource providers whenever it stops the
+ * plugin, which includes the restart after a settings change, so a provider registered only once
+ * leaves the v2 API without charts until the server restarts.
+ *
  * `isActive` says whether this provider is serving. The v1 routes sit on the server's own router
  * beside signalk-pmtiles-plugin's handlers for the same paths, and Express runs them in registration
  * order, so an inactive provider passes the request on rather than answering for charts it does not
  * hold. The v2 resources API merges providers itself and needs no such deferral.
  */
 export function registerChartProvider (app: ChartRouteApp, registry: ChartRegistry, isActive: () => boolean = () => true): void {
+  app.registerResourceProvider({
+    type: 'charts',
+    methods: {
+      listResources: () => {
+        // No server-side filtering; the local registry always returns all charts
+        const out: Record<string, ChartResource> = {}
+        for (const resource of registry.list()) out[resource.identifier] = resource
+        return Promise.resolve(out)
+      },
+      getResource: (id: string, property?: string) => {
+        const resource = registry.get(id)
+        if (!resource) return Promise.reject(new Error(`Chart not found: ${id}`))
+        if (!property) return Promise.resolve(resource)
+        // The server merges the answers of every provider, so a single value travels as an object.
+        const value = propertyValue(resource, property)
+        return value === undefined ? Promise.reject(new Error(`Chart property not found: ${id}.${property}`)) : Promise.resolve({ value })
+      },
+      setResource: (_id: string, _value: unknown) => Promise.reject(new Error(`Not implemented: cannot set ${_id}`)),
+      deleteResource: (_id: string) => Promise.reject(new Error(`Not implemented: cannot delete ${_id}`))
+    }
+  })
+
+  // Reached only once the server has accepted the provider, so a thrown registration stays retryable.
   const existing = registeredApps.get(app)
   if (existing !== undefined) {
     existing.registry = registry
@@ -169,26 +203,6 @@ export function registerChartProvider (app: ChartRouteApp, registry: ChartRegist
     return
   }
   const holder: ProviderHolder = { registry, isActive }
-
-  app.registerResourceProvider({
-    type: 'charts',
-    methods: {
-      listResources: () => {
-        // No server-side filtering; the local registry always returns all charts
-        const out: Record<string, ChartResource> = {}
-        for (const resource of holder.registry.list()) out[resource.identifier] = resource
-        return Promise.resolve(out)
-      },
-      getResource: (id: string) => {
-        const resource = holder.registry.get(id)
-        return resource ? Promise.resolve(resource) : Promise.reject(new Error(`Chart not found: ${id}`))
-      },
-      setResource: (_id: string, _value: unknown) => Promise.reject(new Error(`Not implemented: cannot set ${_id}`)),
-      deleteResource: (_id: string) => Promise.reject(new Error(`Not implemented: cannot delete ${_id}`))
-    }
-  })
-  // Publish the holder only after the server accepts the provider. A thrown registration remains
-  // retryable instead of poisoning this app in the deduplication map.
   registeredApps.set(app, holder)
 
   app.get(`${V1_CHARTS}/:identifier`, (req, res, next) => {

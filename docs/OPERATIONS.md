@@ -15,9 +15,9 @@ The plugin starts the container through `signalk-container`, resolves its privat
 health, and pushes the source allowlist and cache budgets. The internal container port should not be
 published directly.
 
-Signal K servers with scoped plugin routers grant tile, style, readiness, and PMTiles GET routes to
-authenticated `readonly`, `readwrite`, and administrator users. Servers without that API retain the
-legacy public-read routes needed by chart clients. Saved-region, cache, reverse-geocoding, and
+A secured Signal K server 2.31 or newer grants the tile, style, readiness, and PMTiles GET routes to
+authenticated `readonly`, `readwrite`, and administrator users. An older secured server limits every
+plugin route to administrators. Saved-region, cache, reverse-geocoding, and
 chart-management routes remain administrator-only. On a secured server, use `/skServer/loginStatus`
 to distinguish a signed-out browser, a non-administrator user, and an administrator session before
 diagnosing an access failure.

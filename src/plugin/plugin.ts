@@ -27,6 +27,7 @@ import { getOrCreateControlToken } from '../runtime/control-token.js'
 import { migrateLegacyTilecacheTag } from '../shared/tilecache-tag.js'
 import { createHostHealthMonitor, type HostHealthMonitor, type HostHealthState } from '../runtime/host-health-monitor.js'
 import { ensureApiAdminGate } from '../shared/admin-gate.js'
+import { getOpenApi } from '../http/openapi.js'
 import { configPathIssue, DEFAULT_CHARTS_SUBPATH, MAX_CONFIG_PATH_LENGTH } from '../shared/config-path.js'
 import { isValidImageTag, MAX_IMAGE_TAG_LENGTH } from '../shared/image-tag.js'
 import { isRecord } from '../shared/record.js'
@@ -1038,9 +1039,11 @@ export function createPlugin (app: ServerAPI, deps: PluginDeps = {}): Plugin {
       lifecycle = lifecycle.then(() => doStop())
       return lifecycle
     },
+    getOpenApi,
     // Mount browser-facing reads through the readonly scope when the server supports scoped plugin
-    // routers. Servers without access() retain the legacy public-read route behavior required by
-    // chart clients. Management routes stay admin-gated and fail closed.
+    // routers, from 2.31. An older server with security on limits every plugin route to
+    // administrators, and a plugin cannot widen that. Management routes stay admin-gated and fail
+    // closed.
     registerWithRouter (router) {
       const accessRouter = router as unknown as AccessAwarePluginRouter
       const readRouter = accessRouter.access?.('readonly') ?? router

@@ -11,11 +11,10 @@ Signal K host.
 Management routes under `/api` use the Signal K admin middleware. If the server cannot provide a
 security strategy, Chart Locker fails closed and does not mount them.
 
-When Signal K exposes scoped plugin routers, the tile, style, readiness, and PMTiles GET routes use
-its `readonly` access scope and are available to authenticated `readonly`, `readwrite`, and
-administrator users. Servers without that API retain the legacy public-read routes so existing
-chart clients can continue loading tiles and local archives. Management routes do not use this
-fallback. When Signal K security is disabled, the read routes remain available to every client.
+On Signal K server 2.31 or newer, the tile, style, readiness, and PMTiles GET routes use the
+`readonly` access scope and are available to authenticated `readonly`, `readwrite`, and
+administrator users. An older server has no such scope and limits every plugin route to
+administrators. When Signal K security is disabled, the read routes remain available to every client.
 Tile source identifiers come from the trusted source catalog, and PMTiles files must be present in
 the discovered registry.
 
@@ -27,6 +26,9 @@ own Signal K session: the tile-cache container authenticates the plugin with a p
 the caller cannot influence, so a container rejection of that token is reported as 502, never
 relayed as the caller's 401. A container 503 is relayed as 503, with the container's `Retry-After`
 when it sent one, because a shed or shutting-down container is retryable.
+
+The plugin also describes these routes to the server in OpenAPI form, which the admin interface lists
+with its other API documentation.
 
 ## Browser-facing routes
 
@@ -50,7 +52,8 @@ resource provider for `charts` and also serves the v1 read routes directly:
 
 Each resource carries `identifier`, `name`, `description`, `type` (always `tilelayer`), `scale`,
 `minzoom`, `maxzoom`, `format`, `layers`, an optional `bounds`, and `url` and `tilemapUrl` pointing
-at `/plugins/signalk-chart-locker/pmtiles/<file>`. Writes are refused: the provider implements
+at `/plugins/signalk-chart-locker/pmtiles/<file>`. The v2 API also returns a single
+property of a chart as `{ "value": ... }`. Writes are refused: the provider implements
 `setResource` and `deleteResource` as errors, because chart metadata is edited through
 `POST /api/charts/:id/override`.
 

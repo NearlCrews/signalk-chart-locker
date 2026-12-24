@@ -96,13 +96,28 @@ test('the v1 single-chart route returns 404 for unknown chart identifier', () =>
   assert.equal(res.body, 'Not found')
 })
 
-test('registerChartProvider registers the provider only once per app', () => {
+test('every start registers the v2 provider again, and the v1 routes only once', () => {
+  // The server drops a plugin's resource providers when it stops the plugin, but it keeps the
+  // Express routes, which have no unregister call.
   const registry = new ChartRegistry()
-  let count = 0
-  const app = { get () {}, registerResourceProvider () { count++ } }
+  let providers = 0
+  const routes: string[] = []
+  const app = { get (path: string) { routes.push(path) }, registerResourceProvider () { providers++ } }
   registerChartProvider(app as never, registry)
   registerChartProvider(app as never, registry)
-  assert.equal(count, 1)
+  assert.equal(providers, 2)
+  assert.deepEqual(routes, ['/signalk/v1/api/resources/charts/:identifier', '/signalk/v1/api/resources/charts'])
+})
+
+test('getResource returns one property as a value, and rejects a property the chart lacks', async () => {
+  const registry = new ChartRegistry()
+  registry.set(record('sf.pmtiles'))
+  let provider: ResourceProvider | undefined
+  const app = { get () {}, registerResourceProvider (value: ResourceProvider) { provider = value } }
+  registerChartProvider(app as never, registry)
+  assert.deepEqual(await provider!.methods.getResource('sf-pmtiles', 'identifier'), { value: 'sf-pmtiles' })
+  await assert.rejects(() => provider!.methods.getResource('sf-pmtiles', 'nope.deeper'), /not found/i)
+  await assert.rejects(() => provider!.methods.getResource('sf-pmtiles', 'constructor'), /not found/i)
 })
 
 test('a failed provider registration remains retryable', () => {

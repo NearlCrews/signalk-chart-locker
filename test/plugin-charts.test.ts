@@ -248,7 +248,28 @@ test('live third-party enable and disable transitions clear and restore chart re
     await waitUntil(async () => await chartResourceCount(providers) === 0, 3000)
     await writeFile(configFile, JSON.stringify({ enabled: false }))
     await waitUntil(async () => await chartResourceCount(providers) === 1, 3000)
-    assert.equal(providers.length, 1, 'the resource provider is registered only once')
+    assert.equal(await chartResourceCount(providers.slice(-1)), 1, 'the provider registered last serves the chart')
+  } finally {
+    await plugin.stop()
+    clearGlobals()
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test('charts return to the v2 API after the plugin restarts', async () => {
+  const root = await configRoot()
+  await writeFile(join(root, 'charts', 'pmtiles', 'good.pmtiles'), buildPmtilesFixture())
+  setContainerManager(fakeManager())
+  const { app, providers } = chartApp(root)
+  const plugin = createPlugin(app as never)
+  try {
+    await plugin.start({}, () => {})
+    await plugin.stop()
+    // The server drops the plugin's resource providers here, on every stop.
+    providers.length = 0
+    await plugin.start({}, () => {})
+    assert.equal(providers.length, 1)
+    assert.equal(await chartResourceCount(providers), 1)
   } finally {
     await plugin.stop()
     clearGlobals()
