@@ -23,8 +23,9 @@ OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 ## Apache License 2.0
 
 **Used by:**
-- `utf8_iter` 1.0.4
-- `zeroize` 1.9.0
+- `utf8_iter` 1.1.0
+- `utf_types` 1.0.0
+- `zeroize` 1.9.2
 
 
                                  Apache License
@@ -437,7 +438,7 @@ OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 
 **Used by:**
-- `ipnet` 2.12.2
+- `ipnet` 2.12.3
 
                                          Apache License
                            Version 2.0, January 2004
@@ -643,7 +644,7 @@ OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 
 **Used by:**
-- `crc32fast` 1.5.2
+- `crc32fast` 1.5.6
 - `fallible-iterator` 0.3.0
 - `fallible-streaming-iterator` 0.1.9
 
@@ -1474,7 +1475,7 @@ limitations under the License.
 
 
 **Used by:**
-- `http` 1.5.0
+- `http` 1.6.0
 
                                       Apache License
                         Version 2.0, January 2004
@@ -1886,7 +1887,7 @@ limitations under the License.
 
 
 **Used by:**
-- `rustls-pki-types` 1.15.1
+- `rustls-pki-types` 1.16.0
 
                                       Apache License
                         Version 2.0, January 2004
@@ -2092,36 +2093,36 @@ limitations under the License.
 
 
 **Used by:**
-- `async-compression` 0.4.50
+- `async-compression` 0.4.54
 - `atomic-waker` 1.1.2
 - `base64` 0.23.1
 - `bitflags` 2.13.2
 - `cfg-if` 1.0.5
-- `compression-codecs` 0.4.45
-- `compression-core` 0.4.33
+- `compression-codecs` 0.4.49
+- `compression-core` 0.4.34
 - `displaydoc` 0.2.7
-- `errno` 0.3.14
-- `flate2` 1.1.10
-- `form_urlencoded` 1.2.2
+- `errno` 0.3.15
+- `flate2` 1.1.11
+- `form_urlencoded` 1.2.3
 - `fs2` 0.4.3
-- `hashbrown` 0.17.1
+- `hashbrown` 0.17.2
 - `httparse` 1.10.1
-- `hyper-rustls` 0.27.10
+- `hyper-rustls` 0.27.11
 - `idna` 1.1.0
 - `idna_adapter` 1.2.2
-- `log` 0.4.34
-- `mime` 0.3.17
+- `log` 0.4.35
+- `mime` 0.3.18
 - `once_cell` 1.21.4
-- `openssl-probe` 0.2.1
+- `openssl-probe` 0.2.2
 - `percent-encoding` 2.3.2
-- `rustls-native-certs` 0.8.4
-- `rustls` 0.23.46
-- `signal-hook-registry` 1.4.8
-- `smallvec` 1.16.2
-- `socket2` 0.6.5
+- `rustls-native-certs` 0.8.5
+- `rustls` 0.23.49
+- `signal-hook-registry` 1.4.9
+- `smallvec` 1.16.7
+- `socket2` 0.6.7
 - `stable_deref_trait` 1.2.1
-- `url` 2.5.8
-- `uuid` 1.27.0
+- `url` 2.5.9
+- `uuid` 1.30.0
 
                                       Apache License
                         Version 2.0, January 2004
@@ -2327,7 +2328,7 @@ limitations under the License.
 
 
 **Used by:**
-- `hashlink` 0.12.2
+- `hashlink` 0.12.3
 
                                       Apache License
                         Version 2.0, January 2004
@@ -2532,13 +2533,13 @@ See the License for the specific language governing permissions and
 limitations under the License.
 
 **Used by:**
-- `block-buffer` 0.12.1
-- `const-oid` 0.10.2
-- `cpufeatures` 0.3.1
+- `block-buffer` 0.12.3
+- `const-oid` 0.10.3
+- `cpufeatures` 0.3.2
 - `crypto-common` 0.2.2
 - `digest` 0.11.3
-- `hybrid-array` 0.4.15
-- `sha2` 0.11.0
+- `hybrid-array` 0.4.16
+- `sha2` 0.11.3
 
                                       Apache License
                         Version 2.0, January 2004
@@ -2744,7 +2745,7 @@ limitations under the License.
 
 
 **Used by:**
-- `getrandom` 0.4.3
+- `getrandom` 0.4.4
 
                                       Apache License
                         Version 2.0, January 2004
@@ -2950,7 +2951,7 @@ limitations under the License.
 
 
 **Used by:**
-- `httpdate` 1.0.3
+- `httpdate` 1.0.4
 
         Apache License
 Version 2.0, January 2004
@@ -3156,23 +3157,23 @@ limitations under the License.
 
 
 **Used by:**
-- `aws-lc-sys` 0.45.0
-- `itoa` 1.0.18
-- `libc` 0.2.190
+- `aws-lc-sys` 0.48.0
+- `itoa` 1.0.19
+- `libc` 0.2.192
 - `miniz_oxide` 0.9.1
-- `pin-project-lite` 0.2.17
+- `pin-project-lite` 0.2.19
 - `proc-macro2` 1.0.107
 - `quote` 1.0.47
 - `ryu` 1.0.23
-- `serde` 1.0.229
-- `serde_core` 1.0.229
-- `serde_derive` 1.0.229
-- `serde_json` 1.0.151
+- `serde` 1.0.230
+- `serde_core` 1.0.230
+- `serde_derive` 1.0.230
+- `serde_json` 1.0.157
 - `serde_path_to_error` 0.1.20
 - `serde_urlencoded` 0.7.1
-- `syn` 3.0.6
-- `sync_wrapper` 1.0.2
-- `unicode-ident` 1.0.26
+- `syn` 3.0.10
+- `sync_wrapper` 1.0.3
+- `unicode-ident` 1.0.27
 
         Apache License
 Version 2.0, January 2004
@@ -3286,8 +3287,8 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 **Used by:**
 - `alloc-no-stdlib` 3.0.0
-- `brotli-decompressor` 6.0.1
-- `brotli` 9.0.0
+- `brotli-decompressor` 6.4.2
+- `brotli` 9.1.6
 
         Copyright (c) 2016 Dropbox, Inc.
 All rights reserved.
@@ -3339,7 +3340,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 **Used by:**
 - `alloc-stdlib` 0.3.0
-- `aws-lc-sys` 0.45.0
+- `aws-lc-sys` 0.48.0
 
         Copyright (c) <year> <owner>.
 
@@ -3374,7 +3375,7 @@ THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND 
 
 
 **Used by:**
-- `rustls-webpki` 0.103.15
+- `rustls-webpki` 0.103.17
 
         Except as otherwise noted, this project is licensed under the following
 (ISC-style) terms:
@@ -3398,8 +3399,8 @@ third-party/chromium/LICENSE.
 
 
 **Used by:**
-- `aws-lc-rs` 1.18.1
-- `aws-lc-sys` 0.45.0
+- `aws-lc-rs` 1.20.0
+- `aws-lc-sys` 0.48.0
 
         ISC License:
 
@@ -3413,7 +3414,7 @@ THE SOFTWARE IS PROVIDED "AS IS" AND ISC DISCLAIMS ALL WARRANTIES WITH REGARD TO
 ## MIT License
 
 **Used by:**
-- `brotli` 9.0.0
+- `brotli` 9.1.6
 
         Copyright (c) 2009, 2010, 2013-2016 by the Brotli Authors.
 
@@ -3437,7 +3438,7 @@ THE SOFTWARE.
 
 
 **Used by:**
-- `mio` 1.2.4
+- `mio` 1.2.6
 
         Copyright (c) 2014 Carl Lerche and other MIO contributors
 
@@ -3461,8 +3462,8 @@ THE SOFTWARE.
 
 
 **Used by:**
-- `libsqlite3-sys` 0.38.2
-- `rusqlite` 0.40.2
+- `libsqlite3-sys` 0.41.0
+- `rusqlite` 0.44.0
 
         Copyright (c) 2014 The rusqlite developers
 
@@ -3486,7 +3487,7 @@ THE SOFTWARE.
 
 
 **Used by:**
-- `hyper` 1.11.1
+- `hyper` 1.13.1
 
         Copyright (c) 2014-2026 Sean McArthur
 
@@ -3510,7 +3511,7 @@ THE SOFTWARE.
 
 
 **Used by:**
-- `bytes` 1.12.1
+- `bytes` 1.12.2
 
         Copyright (c) 2018 Carl Lerche
 
@@ -3540,7 +3541,7 @@ DEALINGS IN THE SOFTWARE.
 
 
 **Used by:**
-- `want` 0.3.1
+- `want` 0.3.2
 
         Copyright (c) 2018-2019 Sean McArthur
 
@@ -3621,8 +3622,8 @@ DEALINGS IN THE SOFTWARE.
 
 
 **Used by:**
-- `tracing-core` 0.1.36
-- `tracing` 0.1.44
+- `tracing-core` 0.1.37
+- `tracing` 0.1.45
 
         Copyright (c) 2019 Tokio Contributors
 
@@ -3775,7 +3776,7 @@ DEALINGS IN THE SOFTWARE.
 
 
 **Used by:**
-- `hyper-util` 0.1.21
+- `hyper-util` 0.1.22
 
         Copyright (c) 2023-2025 Sean McArthur
 
@@ -3895,8 +3896,8 @@ SOFTWARE.
 
 
 **Used by:**
-- `tokio-util` 0.7.19
-- `tokio` 1.53.2
+- `tokio-util` 0.7.20
+- `tokio` 1.55.0
 
         MIT License
 
@@ -3976,7 +3977,7 @@ DEALINGS IN THE SOFTWARE.
 
 
 **Used by:**
-- `tracing-core` 0.1.36
+- `tracing-core` 0.1.37
 
         The MIT License (MIT)
 
@@ -4002,7 +4003,7 @@ SOFTWARE.
 
 
 **Used by:**
-- `memchr` 2.8.3
+- `memchr` 2.8.4
 
         The MIT License (MIT)
 
@@ -4028,7 +4029,7 @@ THE SOFTWARE.
 
 
 **Used by:**
-- `aws-lc-sys` 0.45.0
+- `aws-lc-sys` 0.48.0
 
         The MIT License (MIT)
 
@@ -4056,7 +4057,7 @@ SOFTWARE.
 ## Unicode License v3
 
 **Used by:**
-- `unicode-ident` 1.0.26
+- `unicode-ident` 1.0.27
 
         UNICODE LICENSE V3
 
@@ -4100,24 +4101,24 @@ authorization of the copyright holder.
 
 
 **Used by:**
-- `icu_collections` 2.3.0
-- `icu_locale_core` 2.3.0
-- `icu_normalizer` 2.3.0
-- `icu_normalizer_data` 2.3.0
-- `icu_properties` 2.3.0
-- `icu_properties_data` 2.3.0
-- `icu_provider` 2.3.1
+- `icu_collections` 2.4.0
+- `icu_locale_core` 2.4.0
+- `icu_normalizer` 2.4.0
+- `icu_normalizer_data` 2.4.0
+- `icu_properties` 2.4.0
+- `icu_properties_data` 2.4.0
+- `icu_provider` 2.4.0
 - `litemap` 0.8.3
 - `potential_utf` 0.1.6
-- `tinystr` 0.8.4
+- `tinystr` 0.8.5
 - `writeable` 0.6.4
 - `yoke-derive` 0.8.4
-- `yoke` 0.8.3
+- `yoke` 0.8.4
 - `zerofrom-derive` 0.1.8
 - `zerofrom` 0.1.8
 - `zerotrie` 0.2.5
-- `zerovec-derive` 0.11.6
-- `zerovec` 0.11.8
+- `zerovec-derive` 0.11.7
+- `zerovec` 0.11.9
 
         UNICODE LICENSE V3
 

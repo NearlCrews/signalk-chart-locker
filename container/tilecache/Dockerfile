@@ -5,7 +5,7 @@
 # own. Build from the repository root with
 # `podman build --format docker --file container/tilecache/Dockerfile .` or the HEALTHCHECK is dropped.
 
-FROM rust:1.99.0-trixie@sha256:3745c050d12adc738eff16ebfc81ed044bfb2cc27c6828850ff1666beb1c7a49 AS builder
+FROM rust:1.100.1-trixie@sha256:d8efef4176c256ac3b3a94cb964ce570e37906df5a818b4e8a0993a886b5932f AS builder
 WORKDIR /build
 # cmake is needed by the aws-lc-rs crypto backend that rustls pulls in; rust:1-trixie ships cc but
 # not cmake. It is a build-only dependency: the runtime image gets only the compiled binary.
@@ -26,7 +26,7 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
 # a bundled webpki-root-certs fallback if that is absent. Currently fine on this base. If the runtime
 # base is ever swapped to a CA-less image (distroless/static or scratch), egress TLS would fail
 # silently, so keep a CA bundle in whatever runtime base replaces this one.
-FROM gcr.io/distroless/cc-debian13:latest@sha256:159783207c2cd44c2aa5715961d13c8612368ac9bd450f887e3f08fc8ea461e3 AS runtime
+FROM gcr.io/distroless/cc-debian13:latest@sha256:d3060f1f46d2e4b2e11b5dfc1244df4402ec9f3e3cc2ecca5eae6bd1ee76890a AS runtime
 COPY --from=builder /tilecache /tilecache
 COPY --from=builder --chown=65532:65532 /runtime-data /data
 COPY LICENSE-APACHE THIRD_PARTY_NOTICES.md RUST_THIRD_PARTY_LICENSES.md /usr/share/licenses/chart-locker/
