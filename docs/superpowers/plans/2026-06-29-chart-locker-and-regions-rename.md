@@ -62,6 +62,7 @@ This task changes the plugin identity and the `/plugins/signalk-binnacle-compani
 plugin side and the webapp side must land together.
 
 **Companion changes:**
+
 - `package.json`: `name` to `signalk-chart-locker`; `signalk.displayName` to `Chart Locker`;
   reword `description` to drop "companion" framing (for example "Signal K plugin that runs a Rust
   container alongside the server for a boat-wide tile cache, a PMTiles chart provider, and saved
@@ -91,6 +92,7 @@ plugin side and the webapp side must land together.
   references to the `signalk-chart-locker` slug (repo-facing text).
 
 **Container changes (string and comment only, keep the crate name and module path):**
+
 - `container/tilecache/src/geocode.rs`: change the geocode User-Agent to a chart-locker User-Agent
   (harmless free text, like the existing one).
 - `container/tilecache/src/state.rs:115`: the tile-fetch outbound
@@ -103,6 +105,7 @@ plugin side and the webapp side must land together.
 - Do NOT touch the crate name `binnacle-tilecache` or the `binnacle_tilecache` module path.
 
 **Webapp changes (must match the new path):**
+
 - `src/shared/map/companion.ts:9`: `COMPANION_PATH` to `'/plugins/signalk-chart-locker'`.
 - `src/shared/map/pmtiles.ts:134`: `COMPANION_PMTILES_PREFIX` to
   `'/plugins/signalk-chart-locker/pmtiles/'`.
@@ -133,6 +136,7 @@ from `/api/prewarm/config` to `/api/position-warm/config`, a wire contract that 
 sides together.
 
 **Symbol mapping (apply everywhere, including importers):**
+
 - `PrewarmStore` to `RegionsStore`; `DEFAULT_PREWARM_STORE` to `DEFAULT_REGIONS_STORE`;
   `loadPrewarmStore` to `loadRegionsStore`; `savePrewarmStore` to `saveRegionsStore`.
 - `PrewarmRequest` to `RegionsRequest`; `PrewarmResponse` to `RegionsResponse`; `PrewarmRouter` to
@@ -147,6 +151,7 @@ sides together.
   region-named).
 
 **Filename `git mv` (keep the directories):**
+
 - Companion source: `git mv src/runtime/prewarm-store.ts src/runtime/regions-store.ts`;
   `git mv src/http/prewarm-routes.ts src/http/regions-routes.ts`.
 - Companion tests: three purpose-named renames, each keeping git history. Do NOT merge any test
@@ -182,6 +187,7 @@ sides together.
   Webapp importers: `App.svelte`, `estimate.ts`, and the renamed test files.
 
 **The position-warm settings route (wire contract, both sides together):**
+
 - Companion `regions-routes.ts`: change the two route mounts `'/api/prewarm/config'` to
   `'/api/position-warm/config'` (GET and POST). The handler logic and the store access are unchanged.
 - Webapp `regions-client.ts`: change the two `url('/prewarm/config')` call sites to
@@ -195,6 +201,7 @@ sides together.
 - The `/api/regions/*`, `/api/cache/stats`, and `/api/geocode` routes are unchanged.
 
 **On-disk store file (`STORE_FILE`), an accepted pre-publish data reset:**
+
 - `src/runtime/prewarm-store.ts:63` names the on-disk file `'prewarm.json'`: rename it to
   `'regions.json'`. Update the six literals in the renamed `test/regions-store.test.ts` (lines 14,
   60, 75, 84, 97, and 125). This is an accepted pre-publish data reset, consistent with the
@@ -204,6 +211,7 @@ sides together.
   data loss and keeps the grep clean.
 
 **UI strings and ids:**
+
 - Webapp `App.svelte`: the panel id `'prewarm'` to `'regions'` (the `activePanel`, `togglePanel`,
   and the `{#if activePanel === ...}` block, the button id), and the `PrewarmPanel` import to
   `RegionsPanel`.
@@ -218,6 +226,7 @@ occurrence in both repos EXCEPT the historical `docs/superpowers/` files, the `C
 historical entries, and the kept `position-warm` naming. Update comments to "regions" where they
 describe the region feature; leave comments that genuinely describe position-warm. The comment and
 string occurrences beyond the symbols, filenames, and routes above:
+
 - Companion comments: `src/runtime/json-state.ts:2`, `src/charts/overrides.ts:3`,
   `src/shared/admin-gate.ts:7`, `src/plugin/plugin.ts:138` and `:273`, and
   `container/tilecache/src/warm.rs:22`.

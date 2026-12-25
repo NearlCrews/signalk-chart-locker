@@ -55,10 +55,12 @@ default when the plugin is unconfigured, and shows a free-space line plus an ove
 ### Task 1: Shared cache-cap module
 
 **Files:**
+
 - Create: `src/shared/cache-cap.ts`
 - Test: `test/cache-cap.test.ts`
 
 **Interfaces:**
+
 - Produces: `CACHE_CAP_MIN_GIB = 5`, `CACHE_CAP_MAX_GIB = 1024`, `CACHE_CAP_STEP_GIB = 5`,
   `CACHE_CAP_STATIC_DEFAULT_GIB = 10`, `floorToStep(value: number, step: number): number`,
   `deriveDefaultCapGiB(freeGiB: number): number`.
@@ -114,17 +116,20 @@ Verify: `deriveDefaultCapGiB(120)`: 120*0.8 = 96, floorToStep(96,5) = 95, max(5,
 ### Task 2: Route the free space to the panel
 
 **Files:**
+
 - Create: `src/http/cache-info-route.ts`
 - Test: `test/cache-info-route.test.ts`
 - Modify: `src/plugin/plugin.ts` (registerWithRouter)
 
 **Interfaces:**
+
 - Consumes: `ensureApiAdminGate` from `../shared/admin-gate.js`, `deriveDefaultCapGiB` and
   `CACHE_CAP_STATIC_DEFAULT_GIB` from `../shared/cache-cap.js`.
 - Produces: `registerCacheInfoRoute(router: CacheInfoRouter, app: ServerAPI, deps?: { dataDir?: string, statfs?: (path: string) => { bsize: number, bavail: number } }): boolean`.
   Route `GET /api/cache-info` responds `{ freeGiB: number | null, recommendedCapGiB: number }`.
 
 Design notes:
+
 - Mirror `registerRegionsRoutes`: gate first (`if (!ensureApiAdminGate(app)) return false`), resolve
   `dataDir` from deps or `app.getDataDirPath()`, inject `statfs` for tests (default `statfsSync`).
 - On a statfs failure, respond `{ freeGiB: null, recommendedCapGiB: CACHE_CAP_STATIC_DEFAULT_GIB }`
@@ -195,6 +200,7 @@ export function registerCacheInfoRoute (router: CacheInfoRouter, app: ServerAPI,
 ### Task 3: Schema uses the shared helper and 5 GiB steps
 
 **Files:**
+
 - Modify: `src/runtime/tilecache-container.ts:37`
 - Modify: `src/plugin/plugin.ts` (schema free-space block and cacheCapGiB field and ui:help)
 
@@ -206,6 +212,7 @@ export function registerCacheInfoRoute (router: CacheInfoRouter, app: ServerAPI,
 - [ ] Step 2: In `src/plugin/plugin.ts` schema(), import
   `import { CACHE_CAP_MAX_GIB, CACHE_CAP_MIN_GIB, CACHE_CAP_STEP_GIB, deriveDefaultCapGiB } from '../shared/cache-cap.js'`
   and replace the free-space default derivation:
+
   ```ts
   let capDefaultGiB = DEFAULT_CACHE_CAP_GIB
   try {
@@ -215,6 +222,7 @@ export function registerCacheInfoRoute (router: CacheInfoRouter, app: ServerAPI,
     capDefaultGiB = deriveDefaultCapGiB(freeGiB)
   } catch { /* keep the static default */ }
   ```
+
 - [ ] Step 3: Set the cacheCapGiB field to `multipleOf: CACHE_CAP_STEP_GIB`, `minimum: CACHE_CAP_MIN_GIB`,
   `maximum: CACHE_CAP_MAX_GIB`, `default: capDefaultGiB`.
 - [ ] Step 4: Update the cacheCapGiB `ui:help` to note it moves in 5 GiB steps and defaults to about
@@ -228,6 +236,7 @@ export function registerCacheInfoRoute (router: CacheInfoRouter, app: ServerAPI,
 ### Task 4: Panel bounds from the shared module
 
 **Files:**
+
 - Modify: `src/panel/config-types.ts`
 - Modify: `src/panel/normalize-config.ts`
 - Modify: `tsconfig.panel.json`
@@ -254,10 +263,12 @@ export function registerCacheInfoRoute (router: CacheInfoRouter, app: ServerAPI,
 ### Task 5: Panel free-space fetch, seed, warning, and step
 
 **Files:**
+
 - Create: `src/panel/hooks/use-cache-info.ts`
 - Modify: `src/panel/components/PluginConfigurationPanel.tsx`
 
 **Interfaces:**
+
 - Produces: `useCacheInfo(): { freeGiB: number | null, recommendedCapGiB: number | null, error: string | null }`.
   Fetches `/plugins/${PLUGIN_ID}/api/cache-info` once on mount with `credentials: 'same-origin'` and
   the shared `PANEL_REQUEST_TIMEOUT_MS`, aborts on unmount, never throws.
@@ -270,6 +281,7 @@ export function registerCacheInfoRoute (router: CacheInfoRouter, app: ServerAPI,
   `recommendedCapGiB` as a finite number else null. One fetch, no interval.
 - [ ] Step 2: In `PluginConfigurationPanel.tsx`, call `const { freeGiB, recommendedCapGiB } = useCacheInfo()`.
 - [ ] Step 3: Seed the default once when unconfigured. Add a `seededRef = useRef(false)` and an effect:
+
   ```ts
   useEffect(() => {
     if (seededRef.current) return
@@ -281,6 +293,7 @@ export function registerCacheInfoRoute (router: CacheInfoRouter, app: ServerAPI,
     dispatch({ type: 'setCacheCapGiB', giB: recommendedCapGiB })
   }, [unconfigured, recommendedCapGiB, dirty, state.tileCache.cacheCapGiB, dispatch])
   ```
+
   This runs at most once, only for a never-configured plugin whose field still holds the static
   default, so it never clobbers a value the user typed or a stored value.
 - [ ] Step 4: Pass `step={CACHE_CAP_STEP_GIB}` to the cache-cap `RangeField` (import the constant).
@@ -307,7 +320,6 @@ export function registerCacheInfoRoute (router: CacheInfoRouter, app: ServerAPI,
 - Backward compatibility: raising the minimum to 5 and the step to 5 must not rewrite an existing
   stored cap; normalize clamps but does not round. Confirm.
 - Browser safety: `src/shared/cache-cap.ts` must not import node core, or the panel bundle breaks.
-```
 
 ---
 

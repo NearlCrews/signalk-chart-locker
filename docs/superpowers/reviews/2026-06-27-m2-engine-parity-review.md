@@ -40,11 +40,11 @@ not in the ported algorithm.
 
 ### Important
 
-3. FMA contraction not disabled. FIXED at `d66a825`. Added
+- **3.** FMA contraction not disabled. FIXED at `d66a825`. Added
    `container/engine/.cargo/config.toml` with `-C target-feature=-fma`; the suite
    stays green with the flag.
 
-4. The `Deadline` and `LandLeg` decline reasons have no corpus or synthetic
+- **4.** The `Deadline` and `LandLeg` decline reasons have no corpus or synthetic
    coverage. OPEN. Both appear in production code but in zero scenarios, so a port
    that silently short-circuits the full-resolution re-check would pass every
    existing case. Add a synthetic deadline test (set `deadline_ms` to a past
@@ -54,7 +54,7 @@ not in the ported algorithm.
    headland). The land-leg case needs a capture from the TypeScript harness, so it
    pairs with the corpus-generation tooling.
 
-5. Panics in `geometry.rs` on malformed input. PARTIAL. The empty-anchor guard is
+- **5.** Panics in `geometry.rs` on malformed input. PARTIAL. The empty-anchor guard is
    in (`channel_router.rs`, `18eac94`). Still open: `position_to_bbox` panics on a
    NaN or Inf latitude or longitude, `sample_rhumb_leg` panics on a spacing of
    zero or less, and `union_bbox` panics on a non-finite edge. In the Milestone 2
@@ -65,14 +65,14 @@ not in the ported algorithm.
 
 ### Minor
 
-6. Bare `unwrap` in the harness text scanner. FIXED at `18eac94` (now `expect`
+- **6.** Bare `unwrap` in the harness text scanner. FIXED at `18eac94` (now `expect`
    and `unwrap_or_else(panic!)` with case context).
 
-7. `corpus/border-no-foreign-rings` has `borderAware: false`, so it is a baseline
+- **7.** `corpus/border-no-foreign-rings` has `borderAware: false`, so it is a baseline
    non-border test misfiled among the border scenarios. OPEN, rename or re-file so
    border coverage is not overcounted.
 
-8. `union_bbox` is now exported; confirm it keeps the reference's non-finite
+- **8.** `union_bbox` is now exported; confirm it keeps the reference's non-finite
    guard. OPEN, defensive only, no routing consequence on clean provider data.
 
 ## What is well built (do not regress)

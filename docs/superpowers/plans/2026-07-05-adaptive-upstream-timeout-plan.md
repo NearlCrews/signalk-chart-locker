@@ -184,6 +184,7 @@ can ride a later panel change with the UI team process.
 ## Tests (TDD, `cargo test --workspace`)
 
 `health.rs` unit tests (clock injected, no timers, no network):
+
 1. Schedule escalates base, base*2, base*4 and caps at 90_000 and streak 2.
 2. Success within the quiet window keeps the escalated timeout (sticky).
 3. Success after 300 quiet seconds resets the entry, and `is_slow` flips false.
@@ -193,21 +194,21 @@ behavior on a hit counter (slow on early hits, instant after), so assertions nev
 thin sleep-versus-timeout margin; every forced timeout has at least 10x headroom (100ms
 timeout against a 1 second stub sleep), and every required success answers instantly.
 
-4. Retry-once: base 100ms; stub hit 1 sleeps 1s, hit 2 answers instantly. Assert `Hit` and
+- **4.** Retry-once: base 100ms; stub hit 1 sleeps 1s, hit 2 answers instantly. Assert `Hit` and
    exactly 2 upstream hits.
-5. A timeout is never negative-cached: stub sleeps 1s on every hit; base 100ms. Assert
+- **5.** A timeout is never negative-cached: stub sleeps 1s on every hit; base 100ms. Assert
    `Unavailable` and no cache row for the key (contrast: existing `negative_caches_a_404`).
-6. Adaptive escalation end-to-end: base 100ms; stub hits 1 and 2 sleep 1s (request 1 times out
+- **6.** Adaptive escalation end-to-end: base 100ms; stub hits 1 and 2 sleep 1s (request 1 times out
    at 100ms and 200ms, streak reaches 2), later hits answer instantly. Second `get_tile`
    succeeds and `timeout_ms` for the source reads 400ms at that moment (asserted via the
    health API, not timing).
-7. Detached fill survives caller cancellation: default base (no adaptive timing in play); stub
+- **7.** Detached fill survives caller cancellation: default base (no adaptive timing in play); stub
    sleeps 200ms then serves; wrap `get_tile` in `tokio::time::timeout(50ms, ...)` and drop it;
    poll the cache (bounded, up to ~5s) until the row appears.
-8. Slow source serves stale immediately: prime the cache, `fresh_secs: 0`, record a timeout so
+- **8.** Slow source serves stale immediately: prime the cache, `fresh_secs: 0`, record a timeout so
    the source is slow, stub sleeps 1s; `get_tile` returns a stale `Hit` well before the stub
    would answer (bound the await at 500ms).
-9. Stats: after a recorded timeout, the stats handler JSON carries `upstream.<id>.slow == true`
+- **9.** Stats: after a recorded timeout, the stats handler JSON carries `upstream.<id>.slow == true`
    and `timeoutSecs` matching the escalated value.
 
 Plugin: no code change, no new tests (`test/cache-routes.test.ts` already proves the stats

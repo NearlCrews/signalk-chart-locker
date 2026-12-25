@@ -22,6 +22,7 @@ two-budget durable cache, per-region delete and re-download, place-name auto-nam
 the panel evolution from one box to a region list.
 
 Out of scope (deferred, each its own later sub-project):
+
 - The basemap region download. The basemap is a `style` source; the warm engine rejects style sources and
   `tileCountInBbox` cannot enumerate a vector style (its assets are the style document, the referenced
   vector tiles, the glyph ranges, and the sprite). Region download here covers the raster overlays only,
@@ -124,6 +125,7 @@ wipes the cache, hence the `needs-redownload` handling in section 4).
 
 A dedicated container route `GET /geocode?lat=&lon=` (not the tile-source allowlist) reverse-geocodes via
 Nominatim:
+
 - It targets the hardcoded allowlisted host `nominatim.openstreetmap.org` at `/reverse?format=jsonv2`,
   checked with a host allowlist (the IP guard alone is not enough), with the v2 SSRF guards (the guarded
   resolver, private-IP rejection, redirects off) and `read_capped` on the body.
@@ -153,6 +155,7 @@ Nominatim:
 The v2 prewarm panel evolves, reusing its infrastructure and primitives (`SlideOver`, `LayerToggle`,
 `UnitField`, `.caps-label`, `.muted-note`, the existing list primitive, `createPrewarmRectangle`,
 `detectCompanion`, `companionApiUrl`, and the companion API client extended with region methods):
+
 - Draw the box (the reused panel-scoped Terra Draw rectangle), show the auto-selected deselectable
   covering raster sources, the zoom range, and a live estimate against regions-free.
 - The editable geocoded name (filled on Download).
@@ -174,6 +177,7 @@ position-warm after the box-to-list migration.
 ## 11. Build order (for the implementation plan)
 
 Four ordered, independently gated and reviewed tasks:
+
 1. The region entity, the `prewarm.json` box-to-list migration, and the position-warm repoint.
 2. The cache region-tile join table, per-region delete, the soft-reserve two-budget accounting, and the
    single SCHEMA_VERSION 3 bump.

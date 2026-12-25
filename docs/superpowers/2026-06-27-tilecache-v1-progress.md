@@ -8,11 +8,13 @@ two-agent review corrections folded in): `docs/superpowers/plans/2026-06-27-tile
 ## Done and verified (committed)
 
 Shared package `signalk-binnacle-chart-sources` (its own repo, 2 commits):
+
 - A1 `11e4a69`: scaffold, types, `webMercatorTileBounds`. 4 tests.
 - A2 `a7323db`: the 14-source registry transcribed from the webapp modules (GEBCO is WMS, GIBS
   deferred), `expandUpstreamUrl`, `proxyTileTemplate`. 14 tests, typecheck, build green.
 
 tilecache container crate (companion, on `feat/tilecache-v1`):
+
 - B1 `52a77ff`: the microSD-aware SQLite cache (single connection, WAL, synchronous=NORMAL, rowid
   table, running byte total, LRU eviction, schema-version drop-and-recreate).
 - B2 `8472f57`: the serde source types, the upstream URL builder (the Rust mirror of the package),
@@ -28,6 +30,7 @@ tilecache container crate (companion, on `feat/tilecache-v1`):
   and serves /health.
 
 Companion plugin (on `feat/tilecache-v1`):
+
 - C1 `8b7e93b`: `ContainerConfig` gains volumes, signalkDataMount, and user (the real
   signalk-container shapes); `buildTilecacheConfig` (durable data-mount cache, a skip-if-missing
   external-SSD volume, the cap and DB env, a smaller resource cap than the router). The binary
@@ -56,6 +59,7 @@ needs `node:stream`).
 
 The raster overlay proxy is complete end to end and verified (1372 webapp tests, svelte-check, biome
 ci, and the build all green):
+
 - `dd086bc`: `detectCompanion` and `proxiedSources` (`src/shared/map/companion.ts`), and
   `ChartCanvas.svelte` routes the depth, boundary, MPA, and seamark overlays through the companion
   proxy when present (the consumer-side wrapper keeps the source modules and their tests unchanged,
@@ -68,6 +72,7 @@ different biome (default width 80) and was bypassed with `--no-verify`. The repo
 ## Basemap and style proxy: DONE
 
 The vector basemap now routes through the companion too, so the map renders offline:
+
 - Container `5448fce` (`feat/tilecache-v1`): the `style.rs` proxy. It fetches the upstream style and
   its source TileJSONs, learns the glyph and vector-tile templates, rewrites the style so the glyphs
   and tiles point back at the plugin, and serves it. The glyph and tile sub-routes reconstruct the
@@ -116,6 +121,7 @@ clean and release build, plugin 45 tests, package 14 tests, webapp 1375 tests an
 biome ci and build):
 
 Container (security and correctness):
+
 - Streaming body size cap: the upstream read now caps bytes as it streams (`AppState::read_capped`),
   because `Content-Length` is `None` after gzip or brotli decompression, so a compressed bomb from a
   compromised allowlisted upstream could be read unbounded into memory. Applied to the tile fetch and
@@ -135,6 +141,7 @@ Container (security and correctness):
   routes.
 
 Plugin and webapp:
+
 - One shared container health probe and healthcheck builder; the config push result and the tilecache
   health are logged; the schema default uses the tilecache tag.
 - The basemap detection fetch has a 2 second timeout, so a wedged server cannot hang map init; the map

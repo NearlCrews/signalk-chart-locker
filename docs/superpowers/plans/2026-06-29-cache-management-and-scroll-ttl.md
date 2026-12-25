@@ -25,10 +25,12 @@
 ### Task A1: Partial index on unpinned last_access
 
 **Files:**
+
 - Modify: `container/tilecache/src/cache.rs` (the `ensure_schema` function, around line 91)
 - Test: `container/tilecache/src/cache.rs` (the `#[cfg(test)] mod tests` block)
 
 **Interfaces:**
+
 - Produces: a partial index `idx_tiles_scroll_lru ON tiles(last_access) WHERE pinned = 0`, created unconditionally on every open so existing caches gain it without a schema-version wipe.
 
 - [ ] **Step 1: Write the failing test**
@@ -85,10 +87,12 @@ git commit -m "feat(tilecache): index unpinned last_access for the scroll sweep"
 ### Task A2: Age-sweep and clear-scroll cache methods
 
 **Files:**
+
 - Modify: `container/tilecache/src/cache.rs` (add two methods to `impl TileCache`, after `evict_to`, around line 234; add one chunk constant near `SCHEMA_VERSION`)
 - Test: `container/tilecache/src/cache.rs` (tests module)
 
 **Interfaces:**
+
 - Produces:
   - `pub fn sweep_aged_unpinned(&self, ttl_secs: i64, now: i64) -> rusqlite::Result<(i64, i64)>` returning `(freed_bytes, freed_rows)`. A no-op returning `(0, 0)` when `ttl_secs <= 0`. Deletes only `pinned = 0` rows with `last_access < now - ttl_secs`, decrements `total_bytes`, leaves `pinned_bytes` unchanged.
   - `pub fn clear_unpinned(&self) -> rusqlite::Result<(i64, i64)>` returning `(freed_bytes, freed_rows)`. Deletes all `pinned = 0` rows, decrements `total_bytes` to equal `pinned_bytes`, leaves `pinned_bytes` unchanged.
@@ -251,11 +255,13 @@ git commit -m "feat(tilecache): add the scroll age sweep and clear-unpinned cach
 ### Task A3: Per-source totals method and stats bySource
 
 **Files:**
+
 - Modify: `container/tilecache/src/cache.rs` (add `per_source_totals` after `per_source_avg`, around line 533)
 - Modify: `container/tilecache/src/routes.rs` (the `stats` handler, around line 39)
 - Test: `container/tilecache/src/cache.rs` (tests module) and `container/tilecache/src/routes.rs` (tests module)
 
 **Interfaces:**
+
 - Produces: `pub fn per_source_totals(&self) -> rusqlite::Result<Vec<(String, i64, i64)>>` returning `(source, bytes, rows)` over `pinned = 0` rows, ordered by source. The `stats` JSON gains a `bySource` array of `{ source, bytes, rows }`.
 
 - [ ] **Step 1: Write the failing tests**
@@ -351,12 +357,14 @@ git commit -m "feat(tilecache): report per-source scroll totals in cache stats"
 ### Task A4: Live TTL field, env seed, and the start /config field
 
 **Files:**
+
 - Modify: `container/tilecache/src/state.rs` (`Knobs` around line 48, `AppState` around line 108, `AppState::new` around line 112)
 - Modify: `container/tilecache/src/routes.rs` (`ConfigBody` around line 77, `config` handler around line 100)
 - Modify: `container/tilecache/src/main.rs` (env read around line 19, `Knobs` build around line 29)
 - Test: `container/tilecache/src/routes.rs` (tests module)
 
 **Interfaces:**
+
 - Consumes: nothing new.
 - Produces: `AppState.live_scroll_ttl_secs: Arc<AtomicI64>`, seeded from `Knobs.scroll_ttl_secs`. `ConfigBody` gains `scroll_ttl_secs: Option<i64>`; `config` stores it into `live_scroll_ttl_secs`. `main.rs` reads `TILECACHE_SCROLL_TTL_SECS` into `Knobs.scroll_ttl_secs`.
 
@@ -461,10 +469,12 @@ git commit -m "feat(tilecache): live scroll TTL field seeded from env and set vi
 ### Task A5: Dedicated live-TTL route and clear-scroll route
 
 **Files:**
+
 - Modify: `container/tilecache/src/routes.rs` (`app` router around line 20, add two handlers)
 - Test: `container/tilecache/src/routes.rs` (tests module)
 
 **Interfaces:**
+
 - Produces:
   - `POST /cache/scroll-ttl` with body `{ "ttlSecs": <i64> }` sets `live_scroll_ttl_secs` and returns 204. This is the live-edit seam (no allowlist or style churn).
   - `POST /cache/clear-scroll` runs `clear_unpinned` and returns `{ "freedBytes": <i64>, "freedRows": <i64> }`.
@@ -576,12 +586,14 @@ git commit -m "feat(tilecache): add the live scroll-ttl and clear-scroll routes"
 ### Task A6: The sweep scheduler task
 
 **Files:**
+
 - Create: `container/tilecache/src/sweep.rs`
 - Modify: `container/tilecache/src/lib.rs` (add `pub mod sweep;`)
 - Modify: `container/tilecache/src/main.rs` (spawn the sweeper before `axum::serve`)
 - Test: `container/tilecache/src/sweep.rs` (unit test of `run_sweep_once`)
 
 **Interfaces:**
+
 - Consumes: `AppState.cache`, `AppState.live_scroll_ttl_secs`, `crate::state::now_secs`, `TileCache::sweep_aged_unpinned`.
 - Produces: `pub async fn run_sweeper(state: AppState)` (loops on a tokio interval, immediate first tick is the startup sweep) and `pub async fn run_sweep_once(state: &AppState)` (logs on error, never panics).
 
@@ -704,9 +716,11 @@ git commit -m "feat(tilecache): run the scroll TTL sweep at startup and on an in
 - [ ] **Step 1: Run the full Rust gate**
 
 Run:
+
 ```bash
 cd container && cargo test --workspace && cargo clippy --workspace --all-targets -- -D warnings && cargo build --release --bin tilecache
 ```
+
 Expected: all tests pass, clippy clean, release builds.
 
 - [ ] **Step 2: Commit any clippy fixes**
@@ -715,6 +729,7 @@ Expected: all tests pass, clippy clean, release builds.
 git add -A
 git commit -m "chore(tilecache): satisfy clippy for the scroll TTL and clear paths"
 ```
+
 (Skip if there was nothing to fix.)
 
 ---
@@ -724,11 +739,13 @@ git commit -m "chore(tilecache): satisfy clippy for the scroll TTL and clear pat
 ### Task B1: Store cacheScrollTtlDays in the regions-store
 
 **Files:**
+
 - Modify: `src/runtime/regions-store.ts` (`RegionsStore` around line 35, `DEFAULT_REGIONS_STORE` around line 41, `loadRegionsStore` around line 111, `migrateV2` around line 101)
 - Modify: `test/position-warmer.test.ts` (the `store()` helper literal, around line 11) and `test/regions-store.test.ts` (the inline `store` literal, around line 42), to add the new required field
 - Test: `test/regions-store.test.ts` (existing) or a new `test/regions-store-ttl.test.ts`
 
 **Interfaces:**
+
 - Produces: `RegionsStore.cacheScrollTtlDays: number` defaulting to 30, persisted and loaded with a default fallback.
 
 - [ ] **Step 1: Write the failing test**
@@ -837,11 +854,13 @@ git commit -m "feat(plugin): persist the scroll cache TTL days in the regions st
 ### Task B2: Carry scrollTtlSecs in the config payload and container env
 
 **Files:**
+
 - Modify: `src/runtime/tilecache-config-push.ts` (`TilecacheConfigPayload` around line 9, `buildSourcePayload` around line 27)
 - Modify: `src/runtime/tilecache-container.ts` (`TilecacheContainerOptions` around line 32, `buildTilecacheConfig` env around line 51)
 - Test: `test/tilecache-config-push.test.ts` and `test/tilecache-container.test.ts` (existing or new)
 
 **Interfaces:**
+
 - Produces: `TilecacheConfigPayload.scrollTtlSecs: number`; `buildSourcePayload(capBytes, regionsBudgetBytes, positionWarmBudgetBytes, scrollTtlSecs, publicBase?)`. `TilecacheContainerOptions.scrollTtlSecs?: number`; `buildTilecacheConfig` sets `TILECACHE_SCROLL_TTL_SECS` in the env.
 
 - [ ] **Step 1: Write the failing tests**
@@ -916,9 +935,11 @@ git commit -m "feat(plugin): carry the scroll TTL seconds into the container env
 ### Task B3: Wire the TTL into doStart
 
 **Files:**
+
 - Modify: `src/plugin/plugin.ts` (`doStart`, around lines 95 through 133)
 
 **Interfaces:**
+
 - Consumes: `loadRegionsStore`, `buildTilecacheConfig`, `buildSourcePayload` (now four-arg).
 - Produces: the container is launched with `scrollTtlSecs` and the start `/config` push carries it; the store is read before either is built.
 
@@ -969,10 +990,12 @@ git commit -m "feat(plugin): seed the container scroll TTL from the regions stor
 ### Task B4: The cache routes
 
 **Files:**
+
 - Modify: `src/http/regions-routes.ts` (add three route handlers near the existing `/api/cache/stats` at line 158)
 - Create: `test/cache-routes.test.ts` (new, following the `test/regions-crud.test.ts` harness: `makeRouter`, `fakeRes`, `fakeApp`, a recording `fetchImpl` passed through `deps`)
 
 **Interfaces:**
+
 - Consumes: `loadRegionsStore`, `saveRegionsStore`, `withAddress`, `relay`, `fetchImpl`, `warmInit`.
 - Produces:
   - `POST /api/cache/config { ttlDays }`: validate integer 0 through 365, save it to the store, POST `{ ttlSecs }` to the container `/cache/scroll-ttl`, return 204; a bad value returns 400 and never touches the container.
@@ -1165,6 +1188,7 @@ Expected: all green.
 git add -A
 git commit -m "chore(plugin): satisfy lint for the cache routes"
 ```
+
 (Skip if nothing to fix.)
 
 ---
@@ -1176,10 +1200,12 @@ All paths in this unit are in the `signalk-binnacle` repo at `/home/dietpi/src/s
 ### Task C1: Client calls and CacheStats fields
 
 **Files:**
+
 - Modify: `src/features/prewarm/regions-client.ts` (`CacheStats` around line 18, `RegionsClient` around line 55, the returned object around line 80)
 - Test: `src/features/prewarm/regions-client.test.ts`
 
 **Interfaces:**
+
 - Produces: `CacheStats` gains `bySource?: { source: string; bytes: number; rows: number }[]` and `ttlDays?: number` (both optional, matching the existing optional two-budget fields). `RegionsClient` gains `setCacheConfig(ttlDays: number): Promise<void>` (POST `/cache/config`) and `clearScrollCache(): Promise<{ freedBytes: number; freedRows: number }>` (POST `/cache/clear-scroll`).
 
 - [ ] **Step 1: Write the failing tests**
@@ -1258,6 +1284,7 @@ git commit -m "feat(regions): add the cache config and clear-scroll client calls
 ### Task C2: The Scroll cache panel section
 
 **Files:**
+
 - Modify: `src/features/prewarm/estimate.ts` (add a pure `formatBySource` helper after `formatBytes`, around line 89)
 - Modify: `src/features/prewarm/estimate.test.ts` (add a `formatBySource` test alongside the existing pure-helper tests)
 - Modify: `src/features/prewarm/RegionsPanel.svelte` (script: state and handlers near the existing stats handlers; template: a new section between the Saved regions block ending around line 642 and the `Position warm` heading at line 644)
@@ -1265,6 +1292,7 @@ git commit -m "feat(regions): add the cache config and clear-scroll client calls
 There is no Svelte render harness in this feature: `regions-panel.svelte.test.ts` never mounts the component, it only unit-tests pure helpers. So the new per-source formatting is extracted into `estimate.ts` and unit-tested there, and the panel template calls that helper. The rest of the section (the TTL `UnitField` and the clear `InlineConfirm`) is verified manually in the app.
 
 **Interfaces:**
+
 - Consumes: `client.setCacheConfig`, `client.clearScrollCache`, `stats.bytes`, `stats.cap`, `stats.ttlDays`, `formatBytes`, `formatBySource`, `UnitField`, `InlineConfirm`.
 - Produces: a pure `formatBySource(stats: CacheStats): Array<{ source: string; value: string; unit: string }>` in `estimate.ts`, and a "Scroll cache" section with a used-against-cap line, a per-source list, a TTL `UnitField`, and a clear button behind `InlineConfirm`.
 
@@ -1459,6 +1487,7 @@ Expected: all green. If `ci:biome` flags formatting, run `npm run format` then `
 git add -A
 git commit -m "style(regions): biome formatting for the scroll cache section"
 ```
+
 (Skip if nothing to fix.)
 
 ---
@@ -1466,6 +1495,7 @@ git commit -m "style(regions): biome formatting for the scroll cache section"
 ## Self-Review
 
 **Spec coverage:**
+
 - Age sweep of unpinned by last_access, pinned exempt, ttl 0 disables: Task A2, A6.
 - Chunked delete, total_bytes decrement, pinned_bytes unchanged: Task A2.
 - Partial index: Task A1.

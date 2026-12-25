@@ -34,6 +34,7 @@ GitHub Actions, npm, ghcr (buildx).
 ### Task 4.1: Plugin rewrites the style sprite to an absolute same-origin proxy URL
 
 **Files:**
+
 - Modify: `src/http/tile-routes.ts` (route registration `registerTileRoutes` at line 35; `GET
   /style/:source` is wired to the shared `proxy` at line 46; the `ProxyRequest`/`ProxyResponse`
   interfaces at lines 8-20)
@@ -43,6 +44,7 @@ GitHub Actions, npm, ghcr (buildx).
 - Test: add cases to the existing `test/tile-routes.test.ts` (the file exists; do not create it)
 
 **Interfaces:**
+
 - Produces: `GET /style/:source` returns JSON with `sprite` replaced by
   `${proto}://${host}${publicBase}${stylePath}/sprite` (for example
   `http://<host>/plugins/signalk-chart-locker/style/basemap/sprite`), every other field unchanged.
@@ -60,6 +62,7 @@ region warm all four sprite variants are pinned under `__basemap_assets__` (warm
 sprite, including @2x, renders offline.
 
 **Design notes folded from review:**
+
 - `ProxyRequest` is `{url, headers, on}` and `ProxyResponse` is `{status, setHeader, end(): void,
   headersSent}` (no `.get`, `.protocol`, `.type`, or `.send`). So: read forwarded headers off
   `req.headers`, widen `end(body?: string): void`, and add an optional `protocol?: string` to
@@ -88,8 +91,8 @@ sprite, including @2x, renders offline.
 - [ ] Step 3: Split `/style/:source` onto a dedicated `styleProxy(req, res, publicBase)` that fetches
   `http://${address}${req.url}` (forwarding the same `range`/`if-none-match` it does today is not
   needed here since we buffer), and on a 2xx JSON response parses the body, and if `typeof
-  style.sprite === 'string'` sets `style.sprite =
-  \`${proto}://${host}${publicBase}${req.url.split('?')[0]}/sprite\``, then
+  style.sprite === 'string'` sets ``style.sprite =
+  `${proto}://${host}${publicBase}${req.url.split('?')[0]}/sprite` ``, then
   `res.setHeader('content-type', 'application/json'); res.end(JSON.stringify(style))`. On any non-2xx
   status, non-JSON content-type, parse error, or missing container address, fall back to the existing
   `streamToContainer` so behavior is unchanged. Keep `/style/:source/*` and `/tile/...` on the
@@ -113,6 +116,7 @@ sprite, including @2x, renders offline.
 ### Task 5.1: Rename the shared package to signalk-chart-sources
 
 **Files:**
+
 - Modify: `~/src/signalk-binnacle-chart-sources/package.json` (`name`)
 - Rename dir: `~/src/signalk-binnacle-chart-sources` -> `~/src/signalk-chart-sources`
 - Modify: `~/src/signalk-chart-locker/package.json` (the `file:` dep)
@@ -131,6 +135,7 @@ sprite, including @2x, renders offline.
 ### Task 5.2: Rename and migrate the tile-cache directory, and rename the crate
 
 **Files:**
+
 - Modify: `src/runtime/tilecache-container.ts` (CACHE_DIR literal, line 16)
 - Modify: `test/tilecache-container.test.ts` (assertions at lines 18 and 42)
 - Modify: `container/tilecache/src/main.rs` (the startup sequence around lines 24-29: `create_dir_all`
@@ -164,6 +169,7 @@ branded; only the crate package name `binnacle-tilecache` lags. The binary stays
 ### Task 5.3: Container image push workflow (ghcr), prep only
 
 **Files:**
+
 - Create: `.github/workflows/container-image.yml`
 
 - [ ] Step 1: Add a workflow triggered on `push: tags: ['v*']` and `workflow_dispatch`, with
@@ -186,6 +192,7 @@ branded; only the crate package name `binnacle-tilecache` lags. The binary stays
 ### Task 5.4: Publish runbook
 
 **Files:**
+
 - Create: `docs/superpowers/2026-06-30-publish-runbook.md`
 
 - [ ] Step 1: Document the exact ordered steps the user runs to publish: (1) `cd

@@ -16,7 +16,7 @@
 > reachable container, and it returns `router-unavailable` (the crows-nest fallback signal) when
 > the container is down. The committed harness is the implementation of Tasks 1 and 2
 > (capture plus per-sample classification comparison), folded into one online-sampling script.
-
+>
 > **For agentic workers:** when the inputs exist, execute with
 > superpowers:subagent-driven-development. Steps use checkbox (`- [ ]`) syntax.
 

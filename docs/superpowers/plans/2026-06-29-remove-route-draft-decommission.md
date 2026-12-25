@@ -11,6 +11,7 @@ including the companion tile cache and PMTiles chart provider, the crows-nest PO
 all manual routing in the chartplotter.
 
 **Architecture after removal:**
+
 - signalk-binnacle-companion: a tile cache and PMTiles chart provider only (one container, tilecache).
 - signalk-crows-nest: POI inputs (ActiveCaptain, OpenSeaMap, USCG Light List, NOAA ENC Direct) and
   outputs (notes-resource, proximity-alarm, route-hazard, bridge-air-draft), the status API, and the
@@ -56,15 +57,18 @@ with the deleted crates.
 ### Task A1: delete the routing crates, the prep tool, and fix CI
 
 **Files (delete):**
+
 - `container/engine/`, `container/gpkg/`, `container/localprovider/`, `container/router/`,
   `container/storage-spike/` (the whole crate dirs)
 - `container/prep/` (the Python plus GDAL prep tool, not a workspace member)
 - `container/Dockerfile` (the router image) and `container/prep/Dockerfile`
 
 **Files (edit):**
+
 - `container/Cargo.toml`, `container/tilecache/Dockerfile`, `.github/workflows/ci.yml`
 
 **Steps:**
+
 - [ ] Delete the five crate directories and `container/prep/`.
 - [ ] Delete `container/Dockerfile`.
 - [ ] Edit `container/Cargo.toml`: set `members = ["tilecache"]` (drop engine, gpkg, localprovider,
@@ -90,6 +94,7 @@ with the deleted crates.
 ### Task A2: detach the router lifecycle and the bridge from the plugin
 
 **Files:**
+
 - Delete: `src/bridge/route-on-water-bridge.ts` (then the empty `src/bridge/` dir),
   `src/runtime/router-container.ts`, `test/router-container.test.ts`,
   `test/route-on-water-bridge.test.ts`, `test/types.test.ts` (tests only the removed RouteOnWaterResult).
@@ -98,6 +103,7 @@ with the deleted crates.
   `src/runtime/container-manager.ts` and `src/runtime/tilecache-container.ts`.
 
 **Steps:**
+
 - [ ] In `src/plugin/plugin.ts`:
   - Fix the stale comments: rewrite line 1 (remove "launches the router container and publishes the
     in-process bridge" from the file-level description); remove or reword lines 39 and 41-42 (the note
@@ -134,6 +140,7 @@ with the deleted crates.
 roadmap under `docs/superpowers/`.
 
 **Steps:**
+
 - [ ] `CLAUDE.md`: drop the engine, router, gpkg, localprovider, prep, and storage-spike descriptions,
   the parity bar, the deterministic-numerics and no-heavy-native-libs-for-the-engine rules framed around
   routing, the crows-nest trust boundary, the ENC distribution decision, and the border-aware boundaries
@@ -173,6 +180,7 @@ Do the detach edits BEFORE the deletes so typecheck never breaks mid-task.
 `src/panel/normalize-config.ts`, `src/shared/types.ts`.
 
 **Steps:**
+
 - [ ] `src/plugin/plugin.ts`: remove the route-draft imports (including the input clients used here only
   for route-draft: `createEncDirectClient`, `createOverpassClient`, `createVectorTileClient`,
   `DEFAULT_TILE_STYLE_URL`, `resolvePrimaryEndpoint`, and the `OverpassClient` and `VectorTileClient`
@@ -194,6 +202,7 @@ Do the detach edits BEFORE the deletes so typecheck never breaks mid-task.
 ### Task B2: delete the route-draft source, assets, scripts, and tests
 
 **Files (delete):**
+
 - `src/route-draft/` (entire dir), `src/inputs/vector-tiles/`, `src/shared/regions.ts`,
   `src/shared/with-deadline.ts`, `src/panel/components/RouteDraftingSection.tsx`, `assets/boundaries/`,
   `scripts/build-boundaries.mjs`
@@ -203,6 +212,7 @@ Do the detach edits BEFORE the deletes so typecheck never breaks mid-task.
 - Docs: `docs/route-draft-api.md`
 
 **Steps:**
+
 - [ ] Before deleting `src/shared/regions.ts` and `src/shared/with-deadline.ts`, re-grep to confirm no
   non-route-draft, non-test importer remains.
 - [ ] Delete all the files and directories listed above.
@@ -229,6 +239,7 @@ Do the detach edits BEFORE the deletes so typecheck never breaks mid-task.
 **Files:** `package.json`, `README.md`, `CHANGELOG.md`, `CLAUDE.md`, `docs/development.md`.
 
 **Steps:**
+
 - [ ] `package.json`: drop `@mapbox/vector-tile` and `pbf` (only `vector-tile-client.ts` used them);
   remove the `build:boundaries` script. Keep `handlebars` and `lru-cache`. Refresh the lockfile with
   `npm install`. Bump the version and refresh `signalk.recommends`.
@@ -250,6 +261,7 @@ Do the detach edits BEFORE the deletes so typecheck never breaks mid-task.
 ### Task B4: delete the mooted M4 cutover branch
 
 **Steps:**
+
 - [ ] After Repo B is merged, delete the stale unmerged branch in crows-nest if it exists locally:
   `git branch -D feat/m4-companion-cutover 2>/dev/null || true`. It was the route-draft-via-companion
   cutover, now removed. The branch may only exist on another clone; skip if absent.
@@ -277,6 +289,7 @@ the detach and App edits together before running the gate.
 `src/features/routing/draft-format.ts`, `test/route-draft-client.test.ts`, `test/draft-format.test.ts`
 
 **Steps:**
+
 - [ ] In `RoutesPanel.svelte`: replace the `<RouteDraftPanel>` wrapper with the residual non-draft manual
   edit group. Carry over from `RouteDraftPanel.svelte` explicitly:
   - the `Save` and `X` icon imports from `@lucide/svelte`
@@ -316,6 +329,7 @@ the detach and App edits together before running the gate.
 **Files:** `CHANGELOG.md`, `README.md`, `package.json`.
 
 **Steps:**
+
 - [ ] `CHANGELOG.md`: add a dated entry noting the removal of the AI route-draft and optimize controls,
   with manual routing retained. Leave the historical draft entries intact.
 - [ ] `README.md`: overwrite "What's New" to the removal release. There is no draft bullet to scrub

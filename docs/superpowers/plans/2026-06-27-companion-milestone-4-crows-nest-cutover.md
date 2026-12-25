@@ -30,6 +30,7 @@
 ## File structure
 
 **signalk-crows-nest (the cutover lives here):**
+
 - Create `src/shared/with-deadline.ts`: hoist the existing module-private `withDeadline<T>(work, ms, onTimeout)` from `endpoint.ts:590` so both `endpoint.ts` and the new `companion-router.ts` reuse one timeout primitive (DRY). Import it in both.
 - Create `src/route-draft/channel-router/companion-router.ts`: the bridge client. Reads the global, narrows the bridge and result shapes, builds the serializable request from a `ChannelRouteRequest` plus a sovereign `homeCountryId`, calls `routeOnWater` under a bound, and returns a `ChannelRouteResult` or `null` to signal "fall back to in-process".
 - Modify `src/route-draft/endpoint.ts` (around 686 to 716): pick companion vs in-process, build the serializable request, keep the in-process request (closure + signal) for the fallback path; import `withDeadline` from `src/shared/with-deadline.ts`.
@@ -43,12 +44,14 @@
 - Modify `CHANGELOG.md`, `README.md` (What's New), and any architecture doc the diff makes stale.
 
 **signalk-binnacle-companion (this repo, contract + handoff only):**
+
 - Modify `docs/superpowers/2026-06-27-m3-handoff.md` and `CLAUDE.md` status lines after the cutover lands.
 - The bridge (`src/bridge/route-on-water-bridge.ts`) and its tests already exist and are unchanged unless Task 2 surfaces a contract improvement worth making here.
 
 ## Reference: the two seams as they stand today
 
 Companion bridge (`signalk-binnacle-companion/src/bridge/route-on-water-bridge.ts`, `src/shared/types.ts:65`):
+
 ```typescript
 interface RouteOnWaterBridge {
   whenReady(): Promise<void>
@@ -63,6 +66,7 @@ type RouteOnWaterResult =
 ```
 
 crows-nest in-process router (`signalk-crows-nest/src/route-draft/channel-router/channel-router.ts:68`):
+
 ```typescript
 export interface ChannelRouteRequest {
   from: Position; to: Position
@@ -80,6 +84,7 @@ export type ChannelRouteResult =
 ```
 
 Current call site (`signalk-crows-nest/src/route-draft/endpoint.ts:690`):
+
 ```typescript
 const channelResult: ChannelRouteResult | { ok: false, reason: 'skipped' } =
   deadlineMs - Date.now() >= ROUTER_MIN_BUDGET_MS
@@ -103,10 +108,12 @@ const channel = applyChannelRoute(route.waypoints, channelResult, homeCountry?.n
 The container's border-aware block keys on `iso_sov1` (the alpha-3 SOVEREIGN code from the Marine Regions EEZ). crows-nest's `homeForRoute().id` is the Natural Earth admin-0 `iso_a3` UNIT code (`country-boundaries.ts:87,100`), read from `assets/boundaries/countries.geojson` (`properties.id`, built by `scripts/build-boundaries.mjs` from `ne_10m_admin_0_countries`). For dependent and disputed territories the unit code differs from the sovereign code (for example `PRI` -> `USA`, `GUM` -> `USA`, `GRL` -> `DNK`), so sending the unit code makes the container treat the home's own sovereign water as foreign. The asset's source carries `SOV_A3`; surface it and send it.
 
 **Files:**
+
 - Modify: `scripts/build-boundaries.mjs` (emit `sovId` from `SOV_A3`), `src/route-draft/country-boundaries.ts` (read `sovId`, add it to `Country`, return it from `homeForRoute`), `assets/boundaries/countries.geojson` (regenerated).
 - Test: `test/route-draft-country-boundaries.test.ts`.
 
 **Interfaces:**
+
 - Produces: `Country.sovId: string` (ISO 3166-1 alpha-3 sovereign code), and `homeForRoute(from, to)?.sovId`, consumed by Task 4 as `homeCountryId`. `Country.id` stays the unit code for classify and display.
 
 - [ ] **Step 1: Write the failing mapping test.** Use a fixture with a territory whose sovereign differs, so the test fails on the coinciding-case-only behavior.
@@ -149,11 +156,13 @@ git commit -m "feat(route-draft): carry the sovereign alpha-3 for companion bord
 A focused module that owns reading the global, narrowing the untyped bridge and result, building the serializable request, and signaling fallback. Both the readiness probe and the route call are time-bounded, so a wedged container cannot stall the draft. The timeout primitive is the existing `withDeadline`, hoisted to a shared module so this code and `endpoint.ts` share one copy.
 
 **Files:**
+
 - Create: `src/shared/with-deadline.ts`, `src/route-draft/channel-router/companion-router.ts`
 - Modify: `src/route-draft/endpoint.ts` (remove the local `withDeadline` at line 590, import the shared one)
 - Test: `test/route-draft-companion-router.test.ts`
 
 **Interfaces:**
+
 - Consumes: `ChannelRouteRequest` and `ChannelRouteResult` from `./channel-router.js`; `Position` from the shared types; `withDeadline` from `../../shared/with-deadline.js`.
 - Produces:
   - `export function withDeadline<T>(work: Promise<T>, ms: number, onTimeout: () => T): Promise<T>` (moved verbatim from `endpoint.ts:590`).
@@ -387,10 +396,12 @@ git commit -m "feat(route-draft): add the companion routeOnWater bridge client w
 Default on, so the companion is used whenever present (the owner's choice: companion-on when present). The flag exists to force the in-process path.
 
 **Files:**
+
 - Modify: `src/route-draft/config.ts` (interface `RouteDraftConfig`, `normalizeRouteDraftConfig`, `routeDraftConfigSchema`), `src/shared/types.ts` (`PluginConfig`), `src/panel/config-reducer.ts`, `src/panel/components/RouteDraftingSection.tsx`. Do NOT modify `src/panel/normalize-config.ts`: it already surfaces every route-draft key via `Object.assign(config, normalizeRouteDraftConfig(raw))`.
 - Test: `test/route-draft-config.test.ts`.
 
 **Interfaces:**
+
 - Produces: `RouteDraftConfig.routeDraftUseCompanion: boolean` (default `true`), consumed by Task 4.
 
 - [ ] **Step 1: Write the failing config test.**
@@ -459,10 +470,12 @@ git commit -m "feat(route-draft): add the routeDraftUseCompanion config flag, de
 Companion first when the flag is on and the bridge is present; in-process `routeChannel` otherwise or on fallback. Keep both request builders: the serializable one for the companion, the closure-and-signal one for in-process. The companion attempt is bounded by the remaining request budget, and the budget is re-gated before the in-process fallback so a slow companion attempt cannot push the built-in router below its minimum budget.
 
 **Files:**
+
 - Modify: `src/route-draft/endpoint.ts` (around 686 to 716).
 - Test: `test/route-draft-companion-router.test.ts` (the exported helper is unit-testable without the LLM or HTTP).
 
 **Interfaces:**
+
 - Consumes: `getCompanionBridge`, `routeViaCompanion` (Task 2); `routeChannel` (existing); `config.routeDraftUseCompanion` (Task 3); `homeCountry?.sovId` as the sovereign alpha-3 (Task 1); `ROUTER_MIN_BUDGET_MS` (`endpoint.ts:84`), `MS_PER_SECOND`.
 - Produces: `export async function resolveChannelRoute(opts): Promise<ChannelRouteResult | { ok: false, reason: 'skipped' }>`, consumed unchanged by `applyChannelRoute`.
 
@@ -590,10 +603,12 @@ git commit -m "feat(route-draft): route through the companion bridge with in-pro
 Spec section 7: when the safety check's depth providers are unreachable (the offline case), an offline draft must never present as depth-checked. `checkLegs` already has a capability-keyed not-checked pass (`safety-check.ts:350-380`) that emits a collapsed "Depth not checked on X of Y legs" note when no depth provider covered the legs (a `checkLeg` that throws leaves `coverage` undefined and the dimension falls to not-checked rather than a silent pass). This task locks that behavior with a regression test, since the companion cutover does not change `checkLegs` and the honesty must not regress. Read `checkLegs` first to confirm, then add the test. If the test reveals a gap, fix it.
 
 **Files:**
+
 - Inspect: `src/route-draft/safety-check.ts` (`checkLegs`, `runOrchestrator`, the not-checked pass at 350-380, the message at line 378).
 - Test: `test/route-draft-safety-check.test.ts` (or the existing safety-check suite; match the file the other `checkLegs` tests live in).
 
 **Interfaces:**
+
 - Produces: a regression lock; no new public type.
 
 - [ ] **Step 1: Write the locking test.** Build `checkLegs` deps whose ENC, EMODnet, and OpenSeaMap queries all reject (so every provider's `checkLeg` throws and reports no coverage), run a 2-leg route, and assert the collapsed depth-not-checked note is present.
@@ -642,10 +657,12 @@ git commit -m "test: lock the offline depth-not-checked note on every uncovered 
 Per the decision, the companion's EEZ marine border source replaces the in-process admin-0 land source. The two cover near-disjoint water, so this task does not assert equality (it would fail by design); it characterizes and locks the divergence direction, so the accepted behavior change is verified rather than assumed.
 
 **Files:**
+
 - Test: `test/route-draft-border-routing.test.ts` (or `test/route-draft-country-boundaries.test.ts`, wherever the `foreignRings` tests live).
 - Inspect for the record: companion `docs/superpowers/decisions/2026-06-27-border-aware-boundaries-source.md`, companion live test cell US3WA1EF (Haro Strait).
 
 **Interfaces:**
+
 - Produces: a regression lock that the in-process admin-0 source does not block open-sea boundary water, demonstrating the gap the companion EEZ fills. No new public type.
 
 - [ ] **Step 1: Write the divergence-direction test.** Show that the in-process admin-0 `foreignRings` returns no blocker for an open-sea bbox astride a maritime boundary (so the in-process border block is a no-op offshore, which is exactly why EEZ is accepted as authoritative).
@@ -676,6 +693,7 @@ git commit -m "test: characterize the EEZ versus admin-0 border-source divergenc
 ## Task 7: Docs, changelog, and the deprecation note
 
 **Files:**
+
 - Modify: `CHANGELOG.md`, `README.md` (What's New) in crows-nest; `docs/superpowers/2026-06-27-m3-handoff.md` and `CLAUDE.md` status in the companion repo.
 
 - [ ] **Step 1: crows-nest CHANGELOG.** Add a dated entry: route drafting can route through the Binnacle Companion container when installed, with the built-in router as an automatic fallback, controlled by a new "Use Binnacle Companion router when available" setting (on by default). State the border-aware behavior change plainly: when routing through the companion, border-aware routing uses the EEZ maritime boundary source, which blocks open-sea boundaries the built-in admin-0 source did not, and does not cover the inland and river boundaries the built-in source did. No AI-process talk, no em dashes, Oxford commas.

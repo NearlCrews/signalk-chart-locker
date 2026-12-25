@@ -51,6 +51,7 @@ These are project-wide rules from the spec and `CLAUDE.md`. They are mandatory f
 ### Task 1: Region entity, `prewarm.json` box-to-list migration, and position-warm repoint
 
 **Files:**
+
 - Modify `/home/dietpi/src/signalk-binnacle-companion/src/runtime/prewarm-store.ts` (add `SavedRegion`, `RegionStatus`, `PrewarmStore`, `loadPrewarmStore`, `savePrewarmStore`, the reserved `POSITION_WARM_REGION_ID` constant, and the `positionWarmBudgetBytes` helper; keep all existing exports for backward compatibility; the old `PrewarmConfig`, `loadPrewarmConfig`, and `savePrewarmConfig` stay until Task 4 retires them).
 - Modify `/home/dietpi/src/signalk-binnacle-companion/src/runtime/position-warm.ts` (add `insideAnyRegion`; change `shouldWarm` second parameter from `box: [number, number, number, number] | null` to `regions: SavedRegion[]`).
 - Modify `/home/dietpi/src/signalk-binnacle-companion/src/runtime/position-warmer.ts` (change `Deps.getConfig` to `getStore: () => PrewarmStore`; pass `store.regions` and `store.positionWarm` to `shouldWarm` and the warm call respectively; pass the reserved `POSITION_WARM_REGION_ID` as the warm's `regionId` so position-warm tiles are tagged, reference-counted, and releasable).
@@ -61,8 +62,10 @@ These are project-wide rules from the spec and `CLAUDE.md`. They are mandatory f
 - Create `/home/dietpi/src/signalk-binnacle-companion/test/prewarm-store.test.ts`.
 
 **Interfaces:**
+
 - Consumes: `readJsonState`, `writeJsonState` from `./json-state.js`; `PositionWarmSettings` (unchanged); `Position` from `../shared/types.js`; `insideBox` (kept, used by `insideAnyRegion` internally).
 - Produces:
+
   ```ts
   export type RegionStatus = 'downloading' | 'ready' | 'capped' | 'error' | 'needs-redownload'
 
@@ -96,6 +99,7 @@ These are project-wide rules from the spec and `CLAUDE.md`. They are mandatory f
   // P, the position-warm reserve, derived from R: a small slice (10% of R, capped at 64 MiB).
   export function positionWarmBudgetBytes(regionsBudgetBytes: number): number
   ```
+
   ```ts
   // position-warm.ts new exports:
   export function insideAnyRegion(pos: Position, regions: SavedRegion[]): boolean
@@ -112,6 +116,7 @@ These are project-wide rules from the spec and `CLAUDE.md`. They are mandatory f
 Steps:
 
 - [ ] Write the failing store migration test. Create `test/prewarm-store.test.ts`:
+
   ```ts
   import { test } from 'node:test'
   import assert from 'node:assert/strict'
@@ -202,8 +207,10 @@ Steps:
     assert.equal(second.regions.length, 1, 'second load must not duplicate the migrated region')
   })
   ```
+
 - [ ] Run it and watch it fail: `cd /home/dietpi/src/signalk-binnacle-companion && npm test -- test/prewarm-store.test.ts`. Expected FAIL: `loadPrewarmStore` and `savePrewarmStore` are not exported from `prewarm-store.ts`.
 - [ ] Write the failing position-warm repoint test. Append new cases to `test/position-warm.test.ts`:
+
   ```ts
   import { insideAnyRegion } from '../src/runtime/position-warm.js'
   import type { SavedRegion } from '../src/runtime/prewarm-store.js'
@@ -237,6 +244,7 @@ Steps:
     assert.equal(shouldWarm(pos, [], settings, fresh, 1_000_000), true)
   })
   ```
+
   Update the existing `shouldWarm` call sites in `position-warm.test.ts` to pass a `SavedRegion[]` instead of a bbox literal. The existing test at line 32 passes `[-122, 37, -121, 38]` (a bbox); change it to `[region([-122, 37, -121, 38])]`. Do the same for lines 35, 43, 47, 51, 57, 58, and 62.
 - [ ] Run it and watch it fail: `npm test -- test/position-warm.test.ts`. Expected FAIL: `insideAnyRegion` is not exported; `shouldWarm` still takes a bbox as the second argument.
 - [ ] Minimal implementation. In `src/runtime/prewarm-store.ts`:
@@ -276,6 +284,7 @@ Steps:
 > Note: the hard reserve described in this task (pre-reserving cap minus R, a warm never evicts) was superseded by a soft reserve. See docs/superpowers/plans/2026-06-29-cap-and-soft-reserve.md. The descriptions below are kept as the historical record.
 
 **Files:**
+
 - Modify `/home/dietpi/src/signalk-binnacle-companion/container/tilecache/src/cache.rs` (bump `SCHEMA_VERSION` to 3, add `region_tiles` table, add `pinned_bytes` to `Inner`, change `put_many_pinned` signature, change `pin_if_fresh` signature, update the plain `pin` method to maintain `pinned_bytes`, add `pin_for_region`, add `delete_region`, add `region_bytes`, change `stats` return type to three values, and update every in-crate caller of the changed signatures).
 - Modify `/home/dietpi/src/signalk-binnacle-companion/container/tilecache/src/state.rs` (add `live_cap_bytes: Arc<AtomicI64>`, `live_regions_budget: Arc<AtomicI64>`, and `live_position_warm_budget: Arc<AtomicI64>` to `AppState`; add the `POSITION_WARM_REGION_ID` constant matching the plugin).
 - Modify `/home/dietpi/src/signalk-binnacle-companion/container/tilecache/src/routes.rs` (extend `ConfigBody` keeping `public_base` verbatim; update `config` handler; update `stats` handler to the two-budget split; add `GET /cache/region/:id` read route and `DELETE /cache/region/:id` delete route to `app()`; add `region_id` to `WarmBody`).
@@ -290,6 +299,7 @@ Steps:
 Consumes: existing `TileCache`, `AppState`, `Knobs`, `WarmJob`, `WarmRequest`, and `put_many_pinned`.
 
 Produces (cache.rs changes):
+
 ```rust
 // SCHEMA_VERSION = 3; ensure_schema adds after the tiles table:
 //   CREATE TABLE region_tiles (
@@ -347,7 +357,9 @@ pub fn stats(&self) -> rusqlite::Result<(i64, i64, i64)>  // (rows, total_bytes,
 // The plain `pin` method (now test-only; the warm path uses pin_if_fresh) is updated to keep the
 // invariant: it adds the tile bytes to pinned_bytes only when the row was previously unpinned.
 ```
+
 Produces (state.rs additions):
+
 ```rust
 use std::sync::atomic::AtomicI64;
 // AppState gains:
@@ -359,7 +371,9 @@ pub live_position_warm_budget: Arc<AtomicI64>, // P; initialized to 0, set by PO
 // POSITION_WARM_REGION_ID verbatim.
 pub const POSITION_WARM_REGION_ID: &str = "__position_warm__";
 ```
+
 Produces (routes.rs changes):
+
 ```rust
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -386,7 +400,9 @@ struct ConfigBody {
 // WarmBody gains:
 #[serde(default)] region_id: Option<String>,
 ```
+
 Produces (tilecache-config-push.ts changes):
+
 ```ts
 export interface TilecacheConfigPayload {
   sources: ChartSource[]
@@ -404,7 +420,9 @@ export function buildSourcePayload (
   publicBase?: string,
 ): TilecacheConfigPayload
 ```
+
 Produces (plugin.ts changes):
+
 ```ts
 // CompanionConfig gains:
 //   tilecacheRegionsBudgetBytes?: number   // R; 0 (the default) means "derive a fraction of the cap"
@@ -421,6 +439,7 @@ Produces (plugin.ts changes):
 Steps:
 
 - [ ] Write the failing cache tests. Append to the `tests` module in `cache.rs` (after the existing `pin_marks_an_existing_unpinned_row_eviction_exempt` test):
+
   ```rust
   #[test]
   fn join_table_reference_counting_keeps_shared_tile_on_partial_delete() {
@@ -547,6 +566,7 @@ Steps:
       assert_eq!(pinned, 0);
   }
   ```
+
   Update every existing in-crate caller of the changed signatures so the crate compiles (enumerate each site, do not rely on a global find-and-replace):
   - `cache.rs:356` `assert_eq!(c.stats().unwrap(), (1, 2));` becomes `assert_eq!(c.stats().unwrap(), (1, 2, 0));` (stats is now a 3-tuple; the row was never pinned, so `pinned_bytes` is 0).
   - `cache.rs:367`, `cache.rs:410`, and `cache.rs:459` use `c.stats().unwrap().1`; `.1` is still `total_bytes` (the second element of the now-three-tuple), so they need NO change.
@@ -557,6 +577,7 @@ Steps:
 - [ ] Minimal implementation in `cache.rs`:
   - Bump: `const SCHEMA_VERSION: i64 = 3;`
   - In `ensure_schema`, after the `CREATE TABLE tiles` statement add:
+
     ```sql
     CREATE TABLE region_tiles (
         region_id TEXT NOT NULL,
@@ -567,6 +588,7 @@ Steps:
         PRIMARY KEY (region_id, source, z, x, y)
     );
     ```
+
     Also add `DROP TABLE IF EXISTS region_tiles;` before `DROP TABLE IF EXISTS tiles;` in the version-mismatch branch so both are wiped together.
   - Add `pinned_bytes: i64` to `Inner`. In `open`, initialize: `let pinned_bytes: i64 = conn.query_row("SELECT COALESCE(SUM(bytes), 0) FROM tiles WHERE pinned = 1", [], |r| r.get(0))?;` Pass it into `Inner { conn, total_bytes, pinned_bytes }`.
   - Change `stats` to return `(i64, i64, i64)`: `Ok((rows, inner.total_bytes, inner.pinned_bytes))`.
@@ -587,6 +609,7 @@ Steps:
   - Update the `stats` handler to call `st.cache.stats().unwrap_or((0, 0, 0))`, destructure as `(rows, bytes, pinned_bytes)`, read `let cap = st.live_cap_bytes.load(Ordering::Relaxed)`, `let r = st.live_regions_budget.load(Ordering::Relaxed)`, and `let p = st.live_position_warm_budget.load(Ordering::Relaxed)`, compute `let pw = st.cache.region_bytes(crate::state::POSITION_WARM_REGION_ID).unwrap_or(0)` and `let real_pinned = (pinned_bytes - pw).max(0)`, and build the JSON with `pinnedBytes: pinned_bytes`, `scrollBytes: bytes - pinned_bytes`, `regionsBudgetBytes: r`, `positionWarmBudgetBytes: p`, `positionWarmBytes: pw`, `regionsFreeBytes: ((r - p) - real_pinned).max(0)`, plus the existing `rows`, `bytes`, `cap`, and `perSourceAvgBytes` fields.
   - Add to `app()`: `.route("/cache/region/:region_id", axum::routing::get(region_bytes_route).delete(delete_region_route))`.
   - Add the handlers:
+
     ```rust
     async fn region_bytes_route(State(st): State<AppState>, Path(region_id): Path<String>) -> Response {
         match st.cache.region_bytes(&region_id) {
@@ -609,6 +632,7 @@ Steps:
         }
     }
     ```
+
   - Add `#[serde(default)] region_id: Option<String>` to `WarmBody`. In `warm_start`, set `req.region_id = body.region_id` on the `WarmRequest`.
 - [ ] In `warm.rs`:
   - Add `pub region_id: Option<String>` to `WarmRequest`.
@@ -637,6 +661,7 @@ Steps:
 ### Task 3: Geocode container route and plugin proxy
 
 **Files:**
+
 - Create `/home/dietpi/src/signalk-binnacle-companion/container/tilecache/src/geocode.rs`.
 - Modify `/home/dietpi/src/signalk-binnacle-companion/container/tilecache/src/lib.rs` (add `pub mod geocode;`).
 - Modify `/home/dietpi/src/signalk-binnacle-companion/container/tilecache/src/routes.rs` (add `.merge(crate::geocode::geocode_routes())` in `app()`).
@@ -645,6 +670,7 @@ Steps:
 
 **Interfaces:**
 Consumes:
+
 - `AppState::egress` (the egress semaphore, acquired before every egress fetch)
 - `AppState::client` (built with `redirect(Policy::none())` in `state.rs`; the guarded DNS resolver rejects private IPs after resolution)
 - `AppState::read_capped` (streaming body cap)
@@ -652,6 +678,7 @@ Consumes:
 - `crate::ssrf::is_forbidden_ip` (IP literal guard, same as `guarded_get`)
 
 Produces (geocode.rs):
+
 ```rust
 pub(crate) const NOMINATIM_HOST: &str = "nominatim.openstreetmap.org";
 // User-Agent is identifiable and carries a contact URL per the Nominatim usage policy.
@@ -677,6 +704,7 @@ pub(crate) fn host_is_nominatim(url: &str) -> bool
 Steps:
 
 - [ ] Write the failing container geocode tests. Create `container/tilecache/src/geocode.rs` with the test module only:
+
   ```rust
   #[cfg(test)]
   mod tests {
@@ -721,9 +749,11 @@ Steps:
       }
   }
   ```
+
   Add `pub mod geocode;` to `lib.rs` (alphabetically between `fetcher` and `geom`). Add `.merge(crate::geocode::geocode_routes())` to `app()` in `routes.rs`.
 - [ ] Run it and watch it fail: `cd /home/dietpi/src/signalk-binnacle-companion/container && cargo test -p binnacle-tilecache geocode`. Expected FAIL: `geocode_routes`, `host_is_nominatim`, and `NOMINATIM_HOST` are not defined.
 - [ ] Write the failing plugin proxy test. Create `test/geocode-proxy.test.ts`:
+
   ```ts
   import { test } from 'node:test'
   import assert from 'node:assert/strict'
@@ -788,8 +818,10 @@ Steps:
     assert.equal(responded[0]?.status, 400)
   })
   ```
+
 - [ ] Run it and watch it fail: `npm test -- test/geocode-proxy.test.ts`. Expected FAIL: `GET /api/geocode` is not mounted; `PrewarmRequest` has no `query` field.
 - [ ] Minimal container implementation. Above the test module in `geocode.rs`, add the production code:
+
   ```rust
   //! Reverse-geocode proxy. Targets the hardcoded allowlisted host nominatim.openstreetmap.org
   //! only, via the v2 SSRF guards (IP literal check, guarded DNS resolver, redirects off, body cap).
@@ -888,9 +920,11 @@ Steps:
       ([(header::CONTENT_TYPE, "application/json")], body).into_response()
   }
   ```
+
 - [ ] Minimal plugin implementation. In `prewarm-routes.ts`:
   - Add `query?: Record<string, string>` to `PrewarmRequest`.
   - Add the geocode route inside `registerPrewarmRoutes` (after the existing routes, before the `return true`):
+
     ```ts
     router.get('/api/geocode', async (req, res) => {
       const address = withAddress(res); if (address === null) return
@@ -900,6 +934,7 @@ Steps:
       return relay(res, fetchImpl(`http://${address}/geocode?lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lon)}`))
     })
     ```
+
 - [ ] Run the container geocode tests: `cargo test -p binnacle-tilecache geocode`. Expected PASS. Then `cargo clippy -p binnacle-tilecache --all-targets -- -D warnings`. Expected PASS.
 - [ ] Run the plugin geocode proxy test: `npm test -- test/geocode-proxy.test.ts`. Expected PASS. Then `npm run typecheck`. Expected PASS.
 - [ ] Run both full suites to confirm no regressions: `cargo test --workspace` and `npm test`. Expected PASS on every existing test.
@@ -910,6 +945,7 @@ Steps:
 ### Task 4: Webapp panel evolution, plugin region routes, client-side enumeration, estimate against regions-free, region list, geocoded name, re-download, and delete
 
 **Files:**
+
 - Modify `/home/dietpi/src/signalk-binnacle-chart-sources/src/estimate.ts` (new module): hoist `DEFAULT_TILE_BYTES` and `estimateBytes(sourceIds, bbox, zoomRange, perSourceAvgBytes)` here so the panel and the plugin share one implementation.
 - Modify `/home/dietpi/src/signalk-binnacle-chart-sources/src/index.ts` (export `DEFAULT_TILE_BYTES` and `estimateBytes` from `./estimate.js`).
 - Modify `/home/dietpi/src/signalk-binnacle/src/features/prewarm/estimate.ts` (re-export `DEFAULT_TILE_BYTES` and `estimateBytes` from the shared package instead of defining them locally; add `coveringSources`, `regionsFreeBytes`, `exceedsRegionsFree`; repoint `canPrewarm` to `exceedsRegionsFree`; keep all existing exports).
@@ -925,6 +961,7 @@ Steps:
 
 **Interfaces:**
 Consumes:
+
 - `prewarmableSources()` from `estimate.ts` (already filters `mode === 'style'`)
 - `tileCountInBbox(source, bbox, zoomRange)` from `signalk-binnacle-chart-sources` (`clipBbox` treats missing `bounds` as global, so a global source always returns count > 0 for a non-empty bbox)
 - `SlideOver`, `LayerToggle`, `UnitField`, `.caps-label`, `.muted-note` (existing shared UI primitives; reused unchanged)
@@ -932,6 +969,7 @@ Consumes:
 - `detectCompanion`, `companionApiUrl` (unchanged)
 
 Produces (shared `signalk-binnacle-chart-sources` additions, in a new `estimate.ts` module exported from `index.ts`):
+
 ```ts
 /** Fallback per-tile size for a source never cached yet, so an estimate still gates a first download. */
 export const DEFAULT_TILE_BYTES = 25_000
@@ -948,6 +986,7 @@ export function estimateBytes(
 ```
 
 Produces (estimate.ts additions, in the webapp):
+
 ```ts
 // estimate.ts now re-exports DEFAULT_TILE_BYTES and estimateBytes from the shared package rather than
 // defining them locally; the webapp call sites pass stats.perSourceAvgBytes to estimateBytes.
@@ -971,6 +1010,7 @@ export function exceedsRegionsFree(estimate: number, stats: CacheStats): boolean
 ```
 
 Produces (prewarm-client.ts additions):
+
 ```ts
 // CacheStats extended (new fields optional for backward compatibility with v2 tests):
 export interface CacheStats {
@@ -1018,6 +1058,7 @@ geocode(lat: number, lon: number): Promise<string | null>
 ```
 
 Produces (plugin prewarm-routes.ts additions):
+
 ```ts
 // PrewarmRouter gains:
 delete(path: string, handler: (req: PrewarmRequest, res: PrewarmResponse) => void | Promise<void>): void
@@ -1043,6 +1084,7 @@ Steps:
 - [ ] Write the failing webapp estimate tests. Update `estimate.test.ts` in `src/features/prewarm/`:
   - Update the existing `estimateBytes` call sites in this test to pass `stats().perSourceAvgBytes` (the shared `estimateBytes` takes the average map, not the whole `CacheStats`).
   - Update the `stats()` factory to add the new fields (with defaults so existing assertions continue to pass):
+
     ```ts
     const stats = (over: Partial<CacheStats> = {}): CacheStats => ({
       rows: 0, bytes: 0, cap: 1_000_000_000,
@@ -1052,7 +1094,9 @@ Steps:
       ...over,
     });
     ```
+
   - Add new test cases for the new helpers:
+
     ```ts
     describe('coveringSources', () => {
       it('includes a global source (no bounds) for any non-empty bbox', () => {
@@ -1092,9 +1136,11 @@ Steps:
       })
     })
     ```
+
   - Add the new imports at the top: `import { coveringSources, regionsFreeBytes, exceedsRegionsFree } from './estimate.js';`
 - [ ] Run it and watch it fail: `cd /home/dietpi/src/signalk-binnacle && npx vitest run src/features/prewarm/estimate.test.ts`. Expected FAIL: `coveringSources`, `regionsFreeBytes`, and `exceedsRegionsFree` are not exported.
 - [ ] Write the failing plugin region routes test. Create `test/region-routes.test.ts`:
+
   ```ts
   import { test } from 'node:test'
   import assert from 'node:assert/strict'
@@ -1227,6 +1273,7 @@ Steps:
     assert.equal(persisted.status, 'ready', 'a done job reconciles the region to ready, never stuck at downloading')
   })
   ```
+
 - [ ] Run it and watch it fail: `npm test -- test/region-routes.test.ts`. Expected FAIL: region routes are not mounted; `PrewarmRouter` has no `delete` method.
 - [ ] Minimal implementation.
   - In the shared `signalk-binnacle-chart-sources` package:
@@ -1245,6 +1292,7 @@ Steps:
     - Add `SavedRegionDto` and `RegionRequest` interfaces.
     - Add the six new method signatures to `PrewarmClient`.
     - Implement them in `createPrewarmClient`:
+
       ```ts
       async getRegions() {
         return json<SavedRegionDto[]>(await fetchImpl(url('/regions'), authInit(token)));
@@ -1272,6 +1320,7 @@ Steps:
         } catch { return null; }
       },
       ```
+
   - In `prewarm-routes.ts`:
     - Add `delete` to `PrewarmRouter` (the `delete(path, handler)` signature mirrors `get` and `post`).
     - Add the imports `import { randomUUID } from 'node:crypto'` and `import { estimateBytes, DEFAULT_TILE_BYTES } from 'signalk-binnacle-chart-sources'`, and import `addRegion`, `updateRegion`, `removeRegion`, `listRegions`, and the `SavedRegion`, `RegionStatus` types from `../runtime/prewarm-store.js`.
@@ -1279,6 +1328,7 @@ Steps:
     - Add a module-scoped `const regionJobs = new Map<string, string>()` (region id to latest job id) inside `registerPrewarmRoutes`, set on POST and redownload.
     - Add a `reconcile(dataDir, regionId, snapshot)` helper: map a terminal warm snapshot `state` to a `RegionStatus` (`'done' -> 'ready'`, `'capped' -> 'capped'`, `'error'|'cancelled' -> 'error'`); when the state is terminal (any state other than `'running'`), call `updateRegion(dataDir, regionId, { status, lastDownloadedAt: Math.floor(Date.now() / 1000), bytes })` where `bytes` is the container `region_bytes` when fetchable, else `snapshot.bytes`. A `'running'` snapshot leaves the region untouched.
     - In `prewarm-store.ts`, add four small helpers that operate on a loaded store and save it back:
+
       ```ts
       export function addRegion(dataDir: string, region: SavedRegion): void {
         const store = loadPrewarmStore(dataDir)
@@ -1300,6 +1350,7 @@ Steps:
         return loadPrewarmStore(dataDir).regions
       }
       ```
+
     - Add the five region routes in `registerPrewarmRoutes` (after the geocode route, before `return true`). The `POST /api/regions` handler:
       1. Validates `bbox` (four finite numbers, ordered, via the existing `isValidBbox`), `sourceIds` (array of strings), `minzoom` and `maxzoom` (finite, `minzoom <= maxzoom`), `name` (non-empty string); returns 400 on failure.
       2. Gets the container address via `withAddress`; returns 503 if absent.

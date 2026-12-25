@@ -26,11 +26,13 @@
 ### Task 1: StyleState fields and the learn step
 
 **Files:**
+
 - Modify: `container/tilecache/src/state.rs` (`StyleState`, around line 75; add a `__basemap_assets__` constant near `POSITION_WARM_REGION_ID` at line 23; add `assets_warming` to `AppState` and `AppState::new`)
 - Modify: `container/tilecache/src/style.rs` (`fetch_and_learn`: parse fontstacks and sprite base)
 - Test: `container/tilecache/src/style.rs` (tests)
 
 **Interfaces:**
+
 - Produces: `StyleState.fontstacks: Vec<String>`, `StyleState.sprite_base: Option<String>`; `state::BASEMAP_ASSETS_REGION_ID`; `AppState.assets_warming: Arc<AtomicBool>`.
 
 - [ ] **Step 1: Write the failing test**
@@ -154,10 +156,12 @@ git commit -m "feat(tilecache): learn the basemap fontstacks and sprite base"
 ### Task 2: glyph_cache_source, the decoded key, and the cache-first glyph route
 
 **Files:**
+
 - Modify: `container/tilecache/src/style.rs` (add `glyph_cache_source` and `sprite_cache_source` helpers, rewrite the `glyphs` route cache-first, parse `rangeStart`)
 - Test: `container/tilecache/src/style.rs` (tests)
 
 **Interfaces:**
+
 - Produces: `pub fn glyph_cache_source(style_source: &str, fontstack: &str) -> String`; `pub fn sprite_cache_source(style_source: &str) -> String`; `pub fn glyph_range_start(range: &str) -> Option<u32>`; the glyph route serves cache-first.
 
 - [ ] **Step 1: Write the failing test**
@@ -294,10 +298,12 @@ git commit -m "feat(tilecache): cache-first glyph route keyed by the decoded fon
 ### Task 3: Four explicit sprite routes, cache-first, and the style rewrite
 
 **Files:**
+
 - Modify: `container/tilecache/src/style.rs` (`style_routes` add four routes, a `sprite_variant` handler, rewrite the `sprite` value in `style_doc`)
 - Test: `container/tilecache/src/style.rs` (tests)
 
 **Interfaces:**
+
 - Produces: `GET /style/:source/sprite.json`, `/sprite.png`, `/sprite@2x.json`, `/sprite@2x.png`, each cache-first under `sprite_cache_source` at `x = variantIndex`; the served style document's `sprite` is rewritten to `{public}/style/{source}/sprite`.
 
 - [ ] **Step 1: Write the failing test**
@@ -401,10 +407,12 @@ git commit -m "feat(tilecache): proxy and cache the basemap sprite, rewrite the 
 ### Task 4: Warm the global glyphs and sprite once on a Done basemap region warm
 
 **Files:**
+
 - Modify: `container/tilecache/src/warm.rs` (capture the style source before `expand_warm_sources`; add `warm_basemap_assets`; call it after a `Done` region warm; an RAII single-flight guard)
 - Test: `container/tilecache/src/warm.rs` (tests)
 
 **Interfaces:**
+
 - Consumes: `state::BASEMAP_ASSETS_REGION_ID`, `AppState.assets_warming`, `style::glyph_cache_source`, `style::sprite_cache_source`, `StyleState.fontstacks`, `StyleState.sprite_base`, `StyleState.glyphs`, `pin_if_fresh`, `put_many_pinned`, `effective_budget`, `fetch_upstream`, `host_allowed` (re-export or a small local host check).
 
 - [ ] **Step 1: Write the failing test**
@@ -622,6 +630,7 @@ git commit -m "feat(tilecache): warm the global basemap glyphs and sprite under 
 ### Task 5: Idempotent second run and the trigger guard, then the full gate
 
 **Files:**
+
 - Test: `container/tilecache/src/warm.rs` (tests)
 
 - [ ] **Step 1: Add the idempotence and non-basemap tests**
@@ -664,6 +673,7 @@ Expected: PASS.
 ```bash
 cd container && cargo test --workspace && cargo clippy --workspace --all-targets -- -D warnings && cargo build --release --bin tilecache
 ```
+
 Expected: all green.
 
 - [ ] **Step 4: Commit**
@@ -678,6 +688,7 @@ git commit -m "test(tilecache): idempotent basemap assets warm and the non-basem
 ## Self-Review
 
 **Spec coverage:**
+
 - Learn fontstacks and sprite base: Task 1.
 - Synthetic keys and cache-first glyph route keyed by the decoded fontstack: Task 2.
 - Four explicit sprite routes and the style rewrite: Task 3.

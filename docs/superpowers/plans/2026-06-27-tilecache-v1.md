@@ -27,6 +27,7 @@
 A two-agent review of this plan found the issues below. Every one is folded into execution; where a task description conflicts with a correction here, this section wins.
 
 CRITICAL and HIGH:
+
 - Workspace and images: adding `tilecache` to `container/Cargo.toml` members means `cargo build` for ANY member parses every member manifest, so `container/Dockerfile` (the router image) must also `COPY tilecache ./tilecache`, and the new `container/tilecache/Dockerfile` must `COPY` every member dir. The router BINARY gains no new dep and no egress (source is copied, not linked); the gate wording changes from "router image unchanged" to "the router binary gains no new dependency and no egress."
 - Shared-package dependency mechanic: `file:../signalk-binnacle-chart-sources` is a DEV-only mechanic for building and testing at the desk. It cannot ship: both consumers publish to npm. Task A3 (release-gated, the owner runs it) publishes `signalk-binnacle-chart-sources` to npm and switches both consumers to a version range. Until then CI and fresh clones of the consumers that need the sibling will not resolve it, which is acceptable on a feature branch (same posture as an unreleased plugin). The shared package needs `"prepare": "tsc"` so a `file:` install builds `dist/`, and `engines.node >= 20`.
 - `ContainerConfig.volumes` real shape (from the installed signalk-container types, confirm in `~/.signalk/node_modules/signalk-container`): `volumes?: Record<string, string | { source: string, ifMissing?: 'create' | 'skip' | 'abort' }>` keyed by the in-container mount path, plus `signalkDataMount?: string` (the zero-config durable default) and `user?: string | false`. C1 adds all three. The default cache lives under `signalkDataMount`; `TILECACHE_DB` is a sub-path there. A user-managed external-SSD volume uses the `{ source, ifMissing }` form.
@@ -38,6 +39,7 @@ CRITICAL and HIGH:
 - GIBS carries a `{date}`. Encode the date in the source `id` (`gibs-sst-YYYY-MM-DD`) so "id fully determines every non-z/x/y parameter" holds. Daily re-push is a v2 concern; v1 pushes the static registry once at start (document the limitation).
 
 MEDIUM:
+
 - Cache table: use a NORMAL rowid table with `PRIMARY KEY (source, z, x, y)` as a UNIQUE index (NOT `WITHOUT ROWID`: KB blobs in the key btree are slower and worse for microSD). Keep a running byte total updated on put and delete (no `SUM(bytes)` scan; `/cache/stats` stays O(1)). Schema mismatch on `user_version` drops and recreates the table (tested). `synchronous=NORMAL`. Document the NFS-WAL caveat for a user volume.
 - Concurrency: one writer connection plus a small read-connection pool (or accept a single serialized connection and DROP the "concurrent reads" claim). Pick the pool for the spec's read path.
 - reqwest TLS: pin reqwest and select the `ring`-backed rustls feature explicitly; confirm `aws-lc-rs` is not in the lock (it needs cmake, absent from `rust:1-bookworm`).
@@ -49,6 +51,7 @@ MEDIUM:
 - WMS sources stay `tileSize: 256` (all current ones are), so the proxied and direct paths request the same image.
 
 LOW and NIT:
+
 - Mercator: drop "matches MapLibre exactly"; it is bit-exact across the TS and Rust copies (same formula, constant, and IEEE-754) and sub-ULP versus MapLibre, which is irrelevant since the cache key is z/x/y, not the bbox. Test against a precomputed value with a tolerance.
 - `AppState` also carries the single-flight map, the per-host semaphore, the negative-cache TTL, the max-stale bound, and the per-blob size cap.
 - Streaming proxy: on a bodyless upstream status (`304`, `416`, `204`), set headers and `res.end()` without piping (`Readable.fromWeb(null)` throws). Clear the resolved-address holder to null in `doStop` so `/tiles/ready` reports unavailable after stop.
@@ -72,10 +75,12 @@ Confirmed sound by the review (do not change): `signalkAccessiblePorts` keeps th
 ### Task A1: Scaffold the package and the web-mercator helper
 
 **Files:**
+
 - Create: `~/src/signalk-binnacle-chart-sources/package.json`, `tsconfig.json`, `src/index.ts`, `src/types.ts`, `src/mercator.ts`
 - Test: `~/src/signalk-binnacle-chart-sources/test/mercator.test.ts`
 
 **Interfaces:**
+
 - Produces: `SourceKind`, `ChartSource`, `UpstreamTemplate` (exact shapes from spec section 4); `webMercatorTileBounds(z: number, x: number, y: number): [number, number, number, number]` returning EPSG:3857 meters `[minX, minY, maxX, maxY]`.
 
 - [ ] **Step 1: Scaffold.** `package.json` (`name: "signalk-binnacle-chart-sources"`, `type: "module"`, `main`/`types` to `dist/index.js`, scripts `build: tsc`, `test: node --import tsx --test test/*.test.ts`, `typecheck: tsc --noEmit`, dev deps `typescript`, `tsx`), a strict `tsconfig.json` emitting `dist/`. `git init`.
@@ -132,10 +137,12 @@ export function webMercatorTileBounds (z: number, x: number, y: number): [number
 ### Task A2: Registry data and the upstream and proxy URL helpers
 
 **Files:**
+
 - Create: `~/src/signalk-binnacle-chart-sources/src/registry.ts`, `src/expand.ts`
 - Test: `test/expand.test.ts`, `test/registry.test.ts`
 
 **Interfaces:**
+
 - Consumes: `webMercatorTileBounds`, the types.
 - Produces: `CHART_SOURCES: ChartSource[]` (GEBCO xyz, EMODnet wms and quality facet, BlueTopo wmts 512 and uncertainty wms, NOAA ENC wms and quality, OpenSeaMap xyz, GIBS wmts, Marine Regions wms, EMODnet MPA wms, NOAA ArcGIS, and the openfreemap basemap `style`); `expandUpstreamUrl(source: ChartSource, z: number, x: number, y: number): string`; `proxyTileTemplate(pluginBase: string, sourceId: string): string` returning `${pluginBase}/tile/${sourceId}/{z}/{x}/{y}`.
 
@@ -181,11 +188,13 @@ test('wms injects the 3857 bbox, CRS, size, layers, styles', () => {
 ### Task B1: Crate scaffold and the SQLite cache store
 
 **Files:**
+
 - Create: `container/tilecache/Cargo.toml`, `container/tilecache/src/lib.rs`, `container/tilecache/src/cache.rs`
 - Modify: `container/Cargo.toml` (add `tilecache` to `members`)
 - Test: cache unit tests inline in `cache.rs` (`#[cfg(test)]`).
 
 **Interfaces:**
+
 - Produces: `struct TileCache` opened at a path, with `get(&self, source, z, x, y) -> Option<CachedTile>`, `put(&self, ...) -> Result<()>` (single writer), `evict_to(&self, cap_bytes)`, `touch(&self, ...)` (throttled), and a `CachedTile { content_type, strong_etag, upstream_validator, status, bytes, blob }`. Schema and pragmas exactly per spec section 5.
 
 - [ ] **Step 1: Add the crate to the workspace** and a minimal `lib.rs`. `Cargo.toml` deps: `rusqlite { version = "0.31", features = ["bundled"] }`, `axum = "0.7"`, `tokio`, `serde`, `serde_json`, `reqwest { default-features = false, features = ["rustls-tls-webpki-roots", "gzip", "brotli"] }`, `sha2` (strong etag hash).
@@ -201,10 +210,12 @@ test('wms injects the 3857 bbox, CRS, size, layers, styles', () => {
 ### Task B2: Upstream URL builder and the SSRF guards
 
 **Files:**
+
 - Create: `container/tilecache/src/upstream.rs`, `container/tilecache/src/ssrf.rs`
 - Test: inline `#[cfg(test)]`.
 
 **Interfaces:**
+
 - Consumes: a Rust mirror of `ChartSource`/`UpstreamTemplate` (deserialized from the plugin `POST /config`; serde camelCase to match the package JSON).
 - Produces: `expand_upstream(source, z, x, y) -> Result<String, BadRequest>` (mirrors the package helper, bounded params), and `fn is_forbidden_ip(ip: IpAddr) -> bool` plus `async fn resolve_and_check(host) -> Result<(), Ssrf>` that rejects private, loopback, link-local, multicast, and unspecified resolved addresses.
 
@@ -221,10 +232,12 @@ test('wms injects the 3857 bbox, CRS, size, layers, styles', () => {
 ### Task B3: The fetcher (HTTP, validation, single-flight, negative cache, revalidation)
 
 **Files:**
+
 - Create: `container/tilecache/src/fetcher.rs`
 - Test: inline `#[cfg(test)]` against a stub HTTP server (`axum` test server or `wiremock`).
 
 **Interfaces:**
+
 - Consumes: `TileCache`, `expand_upstream`, `resolve_and_check`.
 - Produces: `async fn get_tile(state, source_id, z, x, y) -> TileResponse` where `TileResponse { status, content_type, etag, stale: bool, body: Bytes }` or a typed decline (`NotAllowed`, `BadRequest`, `Upstream(code)`). Builds the `reqwest::Client` once with `redirect::Policy::none()`, a `User-Agent`, and a per-host concurrency `Semaphore`. Single-flight via a `Mutex<HashMap<key, Shared future>>` or `tokio::sync` once-cell per key.
 
@@ -241,10 +254,12 @@ test('wms injects the 3857 bbox, CRS, size, layers, styles', () => {
 ### Task B4: The axum app and routes
 
 **Files:**
+
 - Create: `container/tilecache/src/routes.rs`; extend `lib.rs` with `app(state) -> Router`.
 - Test: inline `#[cfg(test)]` with `tower::ServiceExt::oneshot`.
 
 **Interfaces:**
+
 - Consumes: the fetcher, the config store.
 - Produces: `app(state: AppState) -> Router` with `GET /tile/:source/:z/:x/:y`, `GET /style/:source` and `GET /style/:source/*rest`, `POST /config`, `GET /health`, `GET /cache/stats`. `AppState { cache, client, sources: Arc<RwLock<HashMap<String, ChartSource>>>, cap_bytes }`.
 
@@ -261,10 +276,12 @@ test('wms injects the 3857 bbox, CRS, size, layers, styles', () => {
 ### Task B5: main.rs, the Dockerfile, and the image build
 
 **Files:**
+
 - Create: `container/tilecache/src/main.rs`, `container/tilecache/Dockerfile`
 - Test: build + a healthcheck smoke.
 
 **Interfaces:**
+
 - Consumes: `app`, `TileCache`.
 - Produces: a `tilecache` binary with a `healthcheck` subcommand (mirrors `container/router/src/main.rs`), reading `TILECACHE_PORT` (default 8080), `TILECACHE_DB`, and `TILECACHE_CAP_BYTES`, with graceful SIGTERM and SIGINT shutdown.
 
@@ -285,11 +302,13 @@ test('wms injects the 3857 bbox, CRS, size, layers, styles', () => {
 ### Task C1: Extend ContainerConfig and build the tilecache container config
 
 **Files:**
+
 - Modify: `src/shared/types.ts` (add `volumes`, `user` to `ContainerConfig`)
 - Create: `src/runtime/tilecache-container.ts`
 - Test: `test/tilecache-container.test.ts`
 
 **Interfaces:**
+
 - Produces: `ContainerConfig.volumes?: ContainerVolume[]` and `user?: string | false`; `TILECACHE_CONTAINER_NAME`, `TILECACHE_INTERNAL_PORT = 8080`, `buildTilecacheConfig(opts) -> ContainerConfig` (image, tag, `signalkAccessiblePorts: [TILECACHE_INTERNAL_PORT]`, healthcheck `['/tilecache','healthcheck']`, a resource cap, the cache volume, and `env` with `TILECACHE_DB` and `TILECACHE_CAP_BYTES`), and `probeTilecacheHealth(address, fetchFn)`.
 
 - [ ] **Step 1: Write failing tests** mirroring `test/router-container.test.ts`: `buildTilecacheConfig` sets the port, the healthcheck command, an env `TILECACHE_DB` under the mounted volume, and a `volumes` entry; `probeTilecacheHealth` returns true on `{status:'ok'}`.
@@ -305,11 +324,13 @@ test('wms injects the 3857 bbox, CRS, size, layers, styles', () => {
 ### Task C2: Run the second container and push the allowlist
 
 **Files:**
+
 - Modify: `src/plugin/plugin.ts` (start the tilecache container after the router, resolve its address, push the config)
 - Create: `src/runtime/tilecache-config-push.ts` (build the `POST /config` payload from the shared registry plus Signal K chart resources, post it)
 - Test: `test/tilecache-config-push.test.ts`, extend `test/plugin-integration.test.ts`
 
 **Interfaces:**
+
 - Consumes: `signalk-binnacle-chart-sources` (`CHART_SOURCES`), `buildTilecacheConfig`, the container manager.
 - Produces: `buildSourcePayload(chartResources) -> { sources: ChartSource[] }` (union of the registry and `tilelayer`/`tileJSON` chart resources), `pushTilecacheConfig(address, payload, postFetch)`.
 
@@ -326,10 +347,12 @@ test('wms injects the 3857 bbox, CRS, size, layers, styles', () => {
 ### Task C3: The streaming proxy routes
 
 **Files:**
+
 - Create: `src/http/tile-routes.ts` (an express router factory), `test/tile-routes.test.ts`
 - Modify: `src/plugin/plugin.ts` (add `registerWithRouter` to the plugin object)
 
 **Interfaces:**
+
 - Consumes: the resolved tilecache address.
 - Produces: `createTileRouter(getAddress: () => string | null, fetchImpl) -> Router` mounting `GET /tile/:source/:z/:x/:y`, `GET /style/:source`, `GET /style/:source/*`, and `GET /tiles/ready` (the webapp feature-detect). The plugin object gains `registerWithRouter(router)`.
 
@@ -350,11 +373,13 @@ test('wms injects the 3857 bbox, CRS, size, layers, styles', () => {
 ### Task D1: Depend on the registry and a companion-detection module
 
 **Files:**
+
 - Modify: `~/src/signalk-binnacle/package.json` (add the `file:` dep), the raster source modules to read from the registry.
 - Create: `~/src/signalk-binnacle/src/shared/map/companion.ts` (feature-detect)
 - Test: `src/shared/map/companion.test.ts`, and update the existing source-module tests.
 
 **Interfaces:**
+
 - Produces: `detectCompanion(serverBase, fetchImpl): Promise<{ present: boolean, base: string }>` probing `/plugins/signalk-binnacle-companion/tiles/ready`; the source modules build their `RasterOverlaySource.tiles[]` from `CHART_SOURCES`.
 
 - [ ] **Step 1: Write the failing detection test.** `detectCompanion` returns `present: true` on a 200 from `/tiles/ready`, `false` on a 404 or a network error.
@@ -370,10 +395,12 @@ test('wms injects the 3857 bbox, CRS, size, layers, styles', () => {
 ### Task D2: Route rasters through the proxy when the companion is present
 
 **Files:**
+
 - Modify: the source modules and `src/shared/map/raster-overlay.ts` (or the seam) to build proxied `tiles[]` when the companion is present.
 - Test: update the source-module tests for both modes.
 
 **Interfaces:**
+
 - Consumes: `detectCompanion`, `proxyTileTemplate`.
 - Produces: source `tiles[]` are `${companionBase}/tile/${id}/{z}/{x}/{y}` when present, else the direct upstream.
 
@@ -390,10 +417,12 @@ test('wms injects the 3857 bbox, CRS, size, layers, styles', () => {
 ### Task D3: Route the basemap through the proxy, with the fallback
 
 **Files:**
+
 - Modify: `src/shared/map/base-style.ts` (proxy the style, glyphs, sprite, and vector tiles when present; keep openfreemap and `fallbackBaseStyle()` when absent)
 - Test: `src/shared/map/base-style.test.ts` (or the existing one)
 
 **Interfaces:**
+
 - Consumes: `detectCompanion`.
 - Produces: `baseStyleUrl()` returns the proxied `/style/{basemap}` when the companion is present, else `VECTOR_STYLE_URL`.
 
@@ -412,6 +441,7 @@ test('wms injects the 3857 bbox, CRS, size, layers, styles', () => {
 ## Task E: Docs and status
 
 **Files:**
+
 - `signalk-binnacle-chart-sources/README.md`; `signalk-binnacle-companion` CHANGELOG and the M3 handoff and CLAUDE.md status; `signalk-binnacle` CHANGELOG and README What's New.
 
 - [ ] **Step 1:** Document the shared package (what it is, the source list, that both repos import it).

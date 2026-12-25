@@ -26,6 +26,7 @@
 ### Task 1: Package scaffold, toolchain, and plugin identity
 
 **Files:**
+
 - Create: `package.json`
 - Create: `tsconfig.json`
 - Create: `tsconfig.test.json`
@@ -34,6 +35,7 @@
 - Test: `test/plugin-id.test.ts`
 
 **Interfaces:**
+
 - Consumes: nothing.
 - Produces: `PLUGIN_ID: string` (value `'signalk-binnacle-companion'`), `PLUGIN_NAME: string` (value `'Binnacle Companion'`), `PLUGIN_DESCRIPTION: string`, `PLUGIN_REPO_URL: string`, all exported from `src/shared/plugin-id.js`.
 
@@ -212,10 +214,12 @@ git commit -m "feat: scaffold companion plugin package and identity constants"
 ### Task 2: Shared types
 
 **Files:**
+
 - Create: `src/shared/types.ts`
 - Test: `test/types.test.ts`
 
 **Interfaces:**
+
 - Consumes: nothing.
 - Produces, all exported from `src/shared/types.js`:
   - `Position` = `{ latitude: number; longitude: number }`.
@@ -343,10 +347,12 @@ git commit -m "feat: add shared container-manager and route-on-water types"
 ### Task 3: Container manager resolution and runtime guard
 
 **Files:**
+
 - Create: `src/runtime/container-manager.ts`
 - Test: `test/container-manager.test.ts`
 
 **Interfaces:**
+
 - Consumes: `ContainerManager` from `src/shared/types.js`; `ServerAPI` from `@signalk/server-api`.
 - Produces, exported from `src/runtime/container-manager.js`:
   - `getContainerManager(): ContainerManager | null` (reads `globalThis.__signalk_containerManager`, no side effects).
@@ -483,10 +489,12 @@ git commit -m "feat: resolve signalk-container manager and guard on runtime"
 ### Task 4: Router container launch, address resolution, and health probe
 
 **Files:**
+
 - Create: `src/runtime/router-container.ts`
 - Test: `test/router-container.test.ts`
 
 **Interfaces:**
+
 - Consumes: `ContainerManager`, `ContainerConfig` from `src/shared/types.js`.
 - Produces, exported from `src/runtime/router-container.js`:
   - `ROUTER_CONTAINER_NAME: string` (value `'binnacle-router'`), `ROUTER_INTERNAL_PORT: number` (value `8080`), `DEFAULT_ROUTER_IMAGE: string`, `DEFAULT_ROUTER_TAG: string`.
@@ -663,10 +671,12 @@ git commit -m "feat: launch router container and probe its health endpoint"
 ### Task 5: The in-process route-on-water bridge
 
 **Files:**
+
 - Create: `src/bridge/route-on-water-bridge.ts`
 - Test: `test/route-on-water-bridge.test.ts`
 
 **Interfaces:**
+
 - Consumes: `RouteOnWaterBridge`, `RouteOnWaterResult` from `src/shared/types.js`.
 - Produces, exported from `src/bridge/route-on-water-bridge.js`:
   - `BRIDGE_GLOBAL_KEY: string` (value `'__signalk_binnacle_routeOnWater'`).
@@ -789,11 +799,13 @@ git commit -m "feat: add in-process route-on-water bridge with a skeleton implem
 ### Task 6: The plugin factory and entrypoint
 
 **Files:**
+
 - Create: `src/plugin/plugin.ts`
 - Create: `src/index.ts`
 - Test: `test/plugin.test.ts`
 
 **Interfaces:**
+
 - Consumes: `PLUGIN_ID`, `PLUGIN_NAME`, `PLUGIN_DESCRIPTION` from `src/shared/plugin-id.js`; `requireContainerManager`, `getContainerManager`, `ensureRuntimeReady` from `src/runtime/container-manager.js`; `ROUTER_CONTAINER_NAME`, `startRouterContainer`, `probeRouterHealth` from `src/runtime/router-container.js`; `installRouteOnWaterBridge`, `removeRouteOnWaterBridge`, `createSkeletonBridge`, `getRouteOnWaterBridge` from `src/bridge/route-on-water-bridge.js`; `Plugin`, `ServerAPI` from `@signalk/server-api`.
 - Produces: `createPlugin(app: ServerAPI): Plugin` from `src/plugin/plugin.js`; the default `export =` factory from `src/index.js`.
 
@@ -980,12 +992,14 @@ git commit -m "feat: plugin lifecycle launches the router container and bridge"
 ### Task 7: The Rust router container service
 
 **Files:**
+
 - Create: `container/router/Cargo.toml`
 - Create: `container/router/src/lib.rs`
 - Create: `container/router/src/main.rs`
 - Test: `container/router/tests/http_test.rs`
 
 **Interfaces:**
+
 - Consumes: nothing from the plugin (separate artifact).
 - Produces: a `binnacle_router` library exposing `pub fn app() -> axum::Router` with `GET /health` returning `200 {"status":"ok"}` and `GET /regions` returning `200 []`, and a `router` binary that serves the app, defaulting to port 8080 (override with `ROUTER_PORT`), plus a `healthcheck` subcommand that exits 0 when the port is reachable and 1 otherwise.
 
@@ -1135,16 +1149,18 @@ git commit -m "feat: add the rust router container service with health and regio
 ### Task 8: The container image and end-to-end run
 
 **Files:**
+
 - Create: `container/Dockerfile`
 - Create: `container/.dockerignore`
 
 **Interfaces:**
+
 - Consumes: the `container/router` crate from Task 7.
 - Produces: a runnable image `signalk-binnacle-router:dev` whose `/health` returns `{"status":"ok"}`, whose `/regions` returns `[]`, and whose declared HEALTHCHECK reports `healthy`.
 
 - [ ] **Step 1: Create `container/.dockerignore`**
 
-```
+```text
 router/target/
 ```
 
@@ -1180,6 +1196,7 @@ Expected: the build completes, no OCI HEALTHCHECK warning, and it tags `localhos
 - [ ] **Step 4: Run the container and verify the endpoints**
 
 Run:
+
 ```bash
 podman run --rm -d --name binnacle-router-test -p 127.0.0.1:8080:8080 signalk-binnacle-router:dev
 sleep 2
@@ -1187,15 +1204,18 @@ curl -s http://127.0.0.1:8080/health
 echo
 curl -s http://127.0.0.1:8080/regions
 ```
+
 Expected: `/health` prints `{"status":"ok"}` and `/regions` prints `[]`.
 
 - [ ] **Step 5: Verify the healthcheck reports healthy**
 
 Run:
+
 ```bash
 sleep 16
 podman inspect --format '{{.State.Health.Status}}' binnacle-router-test
 ```
+
 Expected: `healthy` (after the 15s start period). In production the plugin also supplies `ContainerConfig.healthcheck`, so signalk-container applies the same probe even on an image that ships none; the image `HEALTHCHECK` here is the standalone-run backstop.
 
 - [ ] **Step 6: Stop the test container**
@@ -1215,6 +1235,7 @@ git commit -m "feat: build the router container image with a binary healthcheck"
 ## Self-Review
 
 **Spec coverage (against the design doc, Milestone 1 in section 14):**
+
 - "The Node plugin": Tasks 1, 6.
 - "signalk-container runtime guard (globalThis.__signalk_containerManager, whenReady, getRuntime, fail clean if absent)": Task 3.
 - "ensureRunning of a trivial Rust health service with signalkAccessiblePorts": Tasks 4 (config and launch), 7 (the Rust service), 8 (the image).

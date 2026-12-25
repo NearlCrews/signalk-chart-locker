@@ -45,6 +45,7 @@ Container Rust (cargo workspace, rusqlite bundled, axum), tests via `cargo test 
 ### Task 1: GiB cap slider with a free-space default, and GiB regions-budget alignment
 
 **Files:**
+
 - Modify `src/plugin/plugin.ts`: replace the bytes cap knob with a GiB cap knob, add the slider via
   `uiSchema`, compute the free-space default in `schema()`, convert GiB to bytes once in `doStart`,
   and keep the `R <= cap` clamp. Align the regions-budget knob to GiB.
@@ -56,6 +57,7 @@ Container Rust (cargo workspace, rusqlite bundled, axum), tests via `cargo test 
   `tilecacheCacheCapBytes` and `tilecacheRegionsBudgetBytes`).
 
 **Exact changes:**
+
 - Define ONE fallback constant, `const DEFAULT_CACHE_CAP_GIB = 8`, and derive bytes from it
   (`DEFAULT_CACHE_CAP_GIB * 1024 ** 3`) wherever a cap default is needed. Remove the old
   `DEFAULT_CACHE_CAP_BYTES` const at `plugin.ts:31-32` and its now-wrong "mirrors the schema default"
@@ -70,6 +72,7 @@ Container Rust (cargo workspace, rusqlite bundled, axum), tests via `cargo test 
   external-drive value becomes an unsaveable validation error on an untouched field, and it would cap
   the value at the SD's free space even when the cache is on a larger external drive). Compute only
   the `default` from free space:
+
   ```ts
   // schema() is the function form; the Signal K server re-invokes it each time the admin UI fetches
   // config, after it binds getDataDirPath onto the app copy. Guard the early-call case (an unbound
@@ -84,6 +87,7 @@ Container Rust (cargo workspace, rusqlite bundled, axum), tests via `cargo test 
     // Detection failed (early call or a platform without statfs): keep the conservative default.
   }
   ```
+
   Put the whole `getDataDirPath()` call inside the `try`, not just `statfsSync`. Import
   `statfsSync` from `node:fs`.
   - Title: `Tile cache size cap (GiB)`.
@@ -99,12 +103,14 @@ Container Rust (cargo workspace, rusqlite bundled, axum), tests via `cargo test 
   half the cap and that this is a ceiling on how much saved regions may pin, not space taken from the
   scroll cache until a region is saved. House-style widget `updown`.
 - Add a plugin `uiSchema` (a property on the returned plugin object, alongside `schema`):
+
   ```ts
   uiSchema: {
     tilecacheCacheCapGiB: { 'ui:widget': 'range' },
     tilecacheRegionsBudgetGiB: { 'ui:widget': 'updown' }
   }
   ```
+
   (`@signalk/server-api`'s `Plugin.uiSchema` is honored by the admin UI; the rjsf `range` widget
   renders a slider with a numeric readout and reads its step from `multipleOf`.)
 - `doStart`: compute `const capBytes = (config.tilecacheCacheCapGiB ?? DEFAULT_CACHE_CAP_GIB) * 1024
@@ -133,6 +139,7 @@ cache cap to free space with a GiB slider, align the regions budget to GiB`.
 ### Task 2: Soft reserve in the container
 
 **Files:**
+
 - Modify `container/tilecache/src/cache.rs`: change the make-room logic in `put_many_pinned`, remove
   make-room from `pin_if_fresh` and `pin_for_region`, add an inner unlocked evict helper, and update
   the stale doc comment.
@@ -149,8 +156,10 @@ cache cap to free space with a GiB slider, align the regions budget to GiB`.
   remainder under LRU" sentence for the soft-reserve model.
 
 **Exact changes (fold every correctness finding):**
+
 - `effective_budget` in `warm.rs`: clamp to the cap so `R <= cap` holds in the container regardless of
   what POST /config delivered. Read `live_cap_bytes` too:
+
   ```rust
   fn effective_budget(st: &AppState, region_id: Option<&str>) -> i64 {
       let cap = st.live_cap_bytes.load(Ordering::Relaxed);
@@ -160,11 +169,13 @@ cache cap to free space with a GiB slider, align the regions budget to GiB`.
       raw.min(cap).max(0)
   }
   ```
+
 - An inner unlocked evict helper in `cache.rs` that runs the existing LRU-delete-of-unpinned logic on
   a caller-supplied open transaction, returns the freed bytes, and opens NO transaction of its own
   (the caller already holds one; a nested `unchecked_transaction` errors "cannot start a transaction
   within a transaction"). Refactor `evict_to` to lock, open its own tx, call this helper, and update
   the counter, so the logic lives in one place:
+
   ```rust
   // Deletes least-recently-used UNPINNED rows on the caller's open transaction until the total of
   // all rows is at or below target. Returns the bytes freed. Never deletes pinned rows. Does not
@@ -173,6 +184,7 @@ cache cap to free space with a GiB slider, align the regions budget to GiB`.
   fn evict_unpinned_within(tx: &rusqlite::Transaction, current_total: i64, target: i64)
       -> rusqlite::Result<i64>
   ```
+
   (Match the exact ordering, the LRU column, and the per-row byte read that the current `evict_to` at
   `cache.rs:193-213` uses.)
 - `put_many_pinned`: INSERT then evict, never the reverse.
@@ -227,6 +239,7 @@ cache cap to free space with a GiB slider, align the regions budget to GiB`.
   the cap is reached.
 
 **Tests (add to the cache.rs tests module unless noted):**
+
 - A `put_many_pinned` batch whose row PRE-EXISTS unpinned and is the LRU make-room candidate: assert
   the tile survives (it was re-pinned, not evicted), and `total_bytes` and `pinned_bytes` are exact
   (guards the insert-then-evict ordering).

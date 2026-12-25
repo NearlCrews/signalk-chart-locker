@@ -56,7 +56,7 @@ hazards. v1 makes that honest rather than silent (section 8).
 
 ## 3. Architecture
 
-```
+```text
 Binnacle / Freeboard ──HTTP (future, admin-gated)──┐
                                                     ▼
   signalk-server  ◄─►  signalk-binnacle-companion (Node plugin, in-process)
@@ -110,7 +110,7 @@ on signalk-container.
 
 ### Why Rust, and what it is not
 
-The A* hot loop wants a native, allocation-light, GC-free language running off the
+The `A*` hot loop wants a native, allocation-light, GC-free language running off the
 Signal K event loop in its own process. That is the reason for Rust, not crate
 convenience. The mature geospatial crates are mostly the wrong tool here: `geo`'s
 `Contains` and `Intersects` use winding plus robust-predicate boundary semantics
@@ -129,7 +129,7 @@ does not violate the "one plugin, modular files, never multiple npm packages"
 rule: there is exactly one npm package (the plugin); the containers are build
 artifacts, not npm packages.
 
-```
+```text
 signalk-binnacle-companion/
   package.json            # the Signal K Node plugin (one npm package)
   src/                    # plugin TypeScript: lifecycle, ensureRunning config,
@@ -427,4 +427,3 @@ milestone 4.
    landing region stores on the volume, and the prep image delivery and versioning.
 6. Pi deployment hardening. Memory-cap load test on the densest region, container
    pre-warm, GHCR publish, and the offline update path.
-```

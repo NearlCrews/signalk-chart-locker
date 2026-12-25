@@ -31,7 +31,7 @@ The tilecache image Dockerfile (`container/tilecache/Dockerfile`, cmake in the b
 rustls crypto backend) has never been built; only the binary has. Build it and confirm the runtime
 image carries no heavy native library:
 
-```
+```sh
 podman build --format docker -t binnacle-tilecache container -f container/tilecache/Dockerfile
 # confirm the runtime binary links only libc, libm, libgcc, and the loader (no GDAL, GEOS, PROJ):
 podman run --rm --entrypoint /bin/sh binnacle-tilecache -c 'ldd /tilecache' 2>/dev/null \

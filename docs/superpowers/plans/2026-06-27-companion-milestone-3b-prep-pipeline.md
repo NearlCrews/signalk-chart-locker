@@ -24,7 +24,7 @@
 > rolling `latest` and the Alpine builds of the S-57 driver segfaulted on a valid NOAA cell,
 > so the pin is load-bearing. The osgeo/gdal images are multi-architecture, so prep runs on
 > amd64 and arm64. The task list below is retained as the design and test-intent record.
-
+>
 > **For agentic workers:** when the data is staged, execute task-by-task with
 > superpowers:subagent-driven-development. Steps use checkbox (`- [ ]`) syntax.
 

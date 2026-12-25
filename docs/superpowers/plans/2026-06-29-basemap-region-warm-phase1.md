@@ -24,12 +24,14 @@
 ### Task 1: vectorMaxzoom field, the enumerator clamp, and the basemap value
 
 **Files:**
+
 - Modify: `/home/dietpi/src/signalk-binnacle-chart-sources/src/types.ts` (`ChartSource`, around line 24)
 - Modify: `/home/dietpi/src/signalk-binnacle-chart-sources/src/mercator.ts` (`zoomBounds`, line 63)
 - Modify: `/home/dietpi/src/signalk-binnacle-chart-sources/src/registry.ts` (the basemap entry, around line 83)
 - Test: `/home/dietpi/src/signalk-binnacle-chart-sources/test/` (the mercator or estimate test file)
 
 **Interfaces:**
+
 - Produces: `ChartSource.vectorMaxzoom?: number`; `zoomBounds` clamps to it; the basemap source carries `vectorMaxzoom: 14`.
 
 - [ ] **Step 1: Write the failing test**
@@ -99,11 +101,13 @@ Note: the plugin and the webapp consume this lib via a `file:` link, so the chan
 ### Task 2: Unfilter the basemap into the region list only, exclude it from auto-select and position warm
 
 **Files:**
+
 - Modify: `src/features/prewarm/estimate.ts` (`regionSources` line 20, add `positionWarmSources`, a `BASEMAP_SOURCE_ID` constant)
 - Modify: `src/features/prewarm/RegionsPanel.svelte` (the position-warm source list around line 83 and 775, the auto-select in the draw `onChange` around line 155)
 - Test: `src/features/prewarm/estimate.test.ts` (flip the two exclusion tests, add a position-warm exclusion test)
 
 **Interfaces:**
+
 - Consumes: `tileCountInBbox` clamp from Task 1.
 - Produces: `regionSources()` includes the basemap; `positionWarmSources()` excludes it; a `BASEMAP_SOURCE_ID` export; the panel uses `positionWarmSources()` for the position-warm list and excludes the basemap from a new box's auto-select.
 
@@ -164,6 +168,7 @@ export function positionWarmSources(): ChartSource[] {
 (Leave `coveringSources` as-is: it calls `regionSources()`, so it now includes the basemap for a non-empty box.)
 
 In `RegionsPanel.svelte`:
+
 - Change the import from `./estimate.js` to add `BASEMAP_SOURCE_ID` and `positionWarmSources`, and remove `regionSources` from the position-warm usage.
 - Replace `const regionSourceList = regionSources();` (the position-warm list seed, around line 83) with `const regionSourceList = positionWarmSources();`.
 - In the draw `onChange` auto-select (around line 155), exclude the basemap so a new box does not auto-select it:
@@ -199,11 +204,13 @@ git commit -m "feat(regions): offer the basemap as a region source, not in posit
 ### Task 3: vector_maxzoom on ChartSource and source_maxzoom on StyleState
 
 **Files:**
+
 - Modify: `container/tilecache/src/source.rs` (`ChartSource`, after `maxzoom`, line 15)
 - Modify: `container/tilecache/src/state.rs` (`StyleState`, around line 75)
 - Test: `container/tilecache/src/source.rs` (tests module)
 
 **Interfaces:**
+
 - Produces: `ChartSource.vector_maxzoom: Option<u32>` (serde `vectorMaxzoom`, default `None`); `StyleState.source_maxzoom: HashMap<String, u32>`.
 
 - [ ] **Step 1: Write the failing test**
@@ -269,10 +276,12 @@ Defer the commit to the end of Task 4.
 ### Task 4: ensure_style_learned, learn source_maxzoom and update the literal
 
 **Files:**
+
 - Modify: `container/tilecache/src/style.rs` (factor the learn out of `style_doc`, add `ensure_style_learned`, learn `source_maxzoom`, update the `StyleState` literal at line 123)
 - Test: `container/tilecache/src/style.rs` (tests module)
 
 **Interfaces:**
+
 - Consumes: `StyleState.source_maxzoom` (Task 3).
 - Produces: `pub async fn ensure_style_learned(state: &AppState, source: &str) -> bool` populating `StyleState` (idempotent: returns true without refetch when already learned); `style_doc` reuses the same learn; `source_maxzoom` learned from each source's inline `maxzoom` or its TileJSON `maxzoom`.
 
@@ -443,10 +452,12 @@ git commit -m "feat(tilecache): learn the basemap style and its source maxzoom f
 ### Task 5: Expand a style source in start_warm count and in run
 
 **Files:**
+
 - Modify: `container/tilecache/src/warm.rs` (the `start_warm` total loop around line 84, and `run` around line 222 to expand a style source before enumeration)
 - Test: `container/tilecache/src/warm.rs` (tests module)
 
 **Interfaces:**
+
 - Consumes: `ensure_style_learned` (Task 4), `StyleState.source_tiles` and `source_maxzoom`, `ChartSource.vector_maxzoom`.
 - Produces: a style source in a warm request enumerates each in-style source as a synthetic XYZ source keyed `style:{source}:{name}`, clamped to `min(regionMaxzoom, vector_maxzoom, learned source_maxzoom)`, pinned under the region.
 
@@ -623,6 +634,7 @@ Expected: green (no plugin code change). If a route test asserts the basemap is 
 git add test/
 git commit -m "test(plugin): allow a basemap region through the warm route"
 ```
+
 (Skip if nothing changed.)
 
 ---
@@ -630,6 +642,7 @@ git commit -m "test(plugin): allow a basemap region through the warm route"
 ## Self-Review
 
 **Spec coverage:**
+
 - vectorMaxzoom field, clamp in the enumerator, basemap value: Task 1.
 - Basemap selectable in the region list only, not position warm, not auto-selected; flipped tests: Task 2.
 - Rust vector_maxzoom and source_maxzoom: Task 3.

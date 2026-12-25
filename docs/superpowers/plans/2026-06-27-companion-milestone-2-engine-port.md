@@ -37,12 +37,15 @@ Geometry primitives to port in degree space, matching the exact formulas: `sampl
 ## Phases
 
 ### Phase A: Parity harness (TS capture and corpus)
+
 - A1. On a crows-nest branch, add a `CaptureProvider` dev wrapper that records each `queryChartedAreas(band,bbox)`, `queryTileWater(bbox)`, and `foreignRings(bbox)` call and its JSON result.
 - A2. Build a corpus generator: drive `routeChannel` with `deadlineMs` unset over a set of requests sourced from the existing channel-router test scenarios plus a few coastal cases, and emit `corpus/<case>/{request.json, fixtures.json, result.json}`.
 - A3. Commit the corpus into the companion repo under `container/engine/corpus/` (it is small JSON, version it; it is the oracle).
 
 ### Phase B: Rust port, module by module, each parity-gated by its TS unit tests
+
 Port in dependency order, writing the Rust unit tests first from the TS test inventory (TDD), then the implementation:
+
 - B1. Geometry primitives (`leg-geometry`, `position-utilities` subset) with `route-draft-leg-geometry` cases.
 - B2. `path-simplify` (RDP) with `route-draft-channel-path-simplify` cases.
 - B3. `astar` (heap, neighbor order, anti-cornering) with `route-draft-channel-astar` cases.
@@ -50,11 +53,14 @@ Port in dependency order, writing the Rust unit tests first from the TS test inv
 - B5. `channel-router` orchestration (snap, components, repair, decimate, flags) with `route-draft-channel-router` cases.
 
 ### Phase C: Parity runner and bar
+
 - C1. `FileProvider` reads the corpus fixtures.
 - C2. A parity-runner binary and a `cargo test` that, for each corpus case, runs the Rust `route_channel` and asserts the waypoints and flags equal the captured TS result. Parity bar (resolved in favor of design spec section 8): waypoint longitude and latitude must match within a 2-ULP per-coordinate tolerance, while `usedTileWater`, `borderFallback`, and the decline reasons match exactly. The 2-ULP tolerance is the smallest that absorbs the cross-platform libm transcendental differences the spec describes while still catching any real regression (a divergence beyond a handful of ULP is always a logic error). This replaces the earlier bit-exact bar, which could not hold on an amd64 CI host against an aarch64-generated corpus.
 
 ### Phase D: Close the gap
+
 Drive the parity runner to green across the whole corpus. Each divergence traces to one checklist item above. Document any residual platform float note.
 
 ## Out of scope for Milestone 2
+
 The local geodata pipeline and `LocalProvider` (Milestone 3, gated on the ENC licensing decision), the crows-nest cutover and the in-process bridge client (Milestone 4), and any boat-facing behavior. This milestone only proves the engine reproduces the TS router on replayed inputs.

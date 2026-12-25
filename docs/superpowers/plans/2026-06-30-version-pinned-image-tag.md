@@ -24,7 +24,7 @@ volumes, and ports.
 Derive the default tag from the package version at module load, formatted to match the image tag the
 workflow publishes:
 
-```
+```text
 v${version}   // e.g. package version 0.3.0 -> tag "v0.3.0", which equals the v* git tag
 ```
 
@@ -84,6 +84,7 @@ on `:latest` content anyway, and the override restores floating behavior if a us
 ### Task 1: Derive the default tag from the package version
 
 **Files:**
+
 - Modify: `src/runtime/tilecache-container.ts` (the `DEFAULT_TILECACHE_TAG` constant, line 11; add the
   `node:fs` and `node:path` imports and the `packageVersion` helper)
 - Test: `test/tilecache-container.test.ts`
@@ -92,7 +93,7 @@ on `:latest` content anyway, and the override restores floating behavior if a us
   version tag, not `latest`), and `buildTilecacheConfig({ tag: 'latest' }).tag` is `latest` (override
   still wins). The pattern assertion avoids re-reading package.json and is robust to the version
   changing.
-- [ ] Step 2: Implement the `packageVersion()` helper and the `DEFAULT_TILECACHE_TAG = \`v${...}\``
+- [ ] Step 2: Implement the `packageVersion()` helper and the `` DEFAULT_TILECACHE_TAG = `v${...}` ``
   export exactly as in Design (CJS `__dirname` + `readFileSync`, descriptive throw). Keep the export
   name and string type so `buildTilecacheConfig` (`:47`) and the schema default at `plugin.ts:220` are
   unchanged.
@@ -104,6 +105,7 @@ on `:latest` content anyway, and the override restores floating behavior if a us
 ### Task 2: Guard the tag-version match in the image workflow
 
 **Files:**
+
 - Modify: `.github/workflows/container-image.yml`
 
 - [ ] Step 1: Add a step, after checkout and before login and build, that runs only on a tag push and
@@ -128,6 +130,7 @@ on `:latest` content anyway, and the override restores floating behavior if a us
 ### Task 3: Rewrite the runbook image and release steps
 
 **Files:**
+
 - Modify: `docs/superpowers/2026-06-30-publish-runbook.md`
 
 - [ ] Step 1: Replace the image step so it does not claim a `workflow_dispatch` pre-stages the versioned

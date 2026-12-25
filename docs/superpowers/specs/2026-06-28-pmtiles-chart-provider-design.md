@@ -45,6 +45,7 @@ management panel. This supersedes the third-party signalk-pmtiles-plugin.
 ## 3. Third-party plugin pain points addressed
 
 From signalk-pmtiles-plugin v1.2.2:
+
 1. Weak ETag over Range (Express `res.sendFile` default `W/"size-mtime"`) triggers Chrome
    `ERR_CACHE_WRITE_FAILURE` on large archives, the bug the webapp `no-store` fights. Fixed by a strong
    ETag.

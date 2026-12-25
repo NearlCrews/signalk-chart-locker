@@ -16,6 +16,7 @@ to show.
 ## 2. Scope
 
 In scope (v1):
+
 - A shared source-registry package both `signalk-binnacle` and the companion import.
 - A new container `tilecache` crate and image: a tokenless reverse proxy and disk cache for the
   allowlisted raster overlays and the vector basemap.
@@ -25,6 +26,7 @@ In scope (v1):
   basemap fetches at the plugin routes when present, with a clean direct-fetch fallback when absent.
 
 Out of scope (deferred):
+
 - v2: prewarm of a manual bbox, and the throttled off-plan position-warm.
 - v3: PMTiles range-serving with strong ETags and the block table. The webapp `pmtiles.ts`,
   `block-store.ts`, and `block-cached-source.ts` paths are NOT touched in v1.
@@ -48,6 +50,7 @@ modules. v1 covers exactly these, via the shared registry:
   glyphs (`GLYPHS_URL`), its sprite, and the vector tiles the style references.
 
 Source kinds, from `src/shared/map/raster-overlay.ts`:
+
 - `xyz`: `tiles[]` template with `{z}/{x}/{y}`.
 - `wms`: `wmsTiles(base, layers, styles)` builds
   `{base}?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&LAYERS={layers}&CRS=EPSG:3857&BBOX={bbox-epsg-3857}&WIDTH=256&HEIGHT=256&FORMAT=image/png&TRANSPARENT=true&STYLES={styles}`.
@@ -280,6 +283,7 @@ container image or the cache DB. This is a forward rule, not v1 work.
   the registry-driven source list. `npm run check`, `npm run lint`, `npm run build` green.
 
 Boat-only (cannot run without a live server, the container, and the internet):
+
 1. The tilecache container launches under `signalk-container` (`ensureRunning` and
    `resolveContainerAddress` succeed) with the cache volume mounted and durable across an image
    update.

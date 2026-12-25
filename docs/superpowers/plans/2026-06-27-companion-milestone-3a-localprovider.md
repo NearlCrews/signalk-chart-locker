@@ -72,11 +72,13 @@ pub trait Provider {
 ## Task 1: New crate with the lifted WKB decoder
 
 **Files:**
+
 - Create: `container/localprovider/Cargo.toml`
 - Create: `container/localprovider/src/lib.rs`
 - Create: `container/localprovider/src/gpkg.rs` (copy of `container/storage-spike/src/gpkg.rs`)
 
 **Interfaces:**
+
 - Consumes: nothing (leaf crate, plus `binnacle-engine` declared for later tasks).
 - Produces: `binnacle_localprovider::gpkg::{decode, Geometry, GeometryKind, Polygon, Point}` where `decode(blob: &[u8]) -> Result<Geometry, GpkgError>`, `Polygon { rings: Vec<Vec<[f64; 2]>> }`, `Geometry { srs_id: i32, kind: GeometryKind, polygons: Vec<Polygon> }`, `Point = [f64; 2]`.
 
@@ -182,10 +184,12 @@ git commit -m "feat: add the localprovider crate with the lifted GeoPackage deco
 ## Task 2: Synthetic GeoPackage fixture builder (test-only)
 
 **Files:**
+
 - Create: `container/localprovider/src/fixture.rs`
 - Test: same file (`#[cfg(test)]`)
 
 **Interfaces:**
+
 - Consumes: `gpkg::Point` shape (`[f64; 2]`), `rusqlite::Connection`.
 - Produces (test-only): `fixture::StoreBuilder` with
   `new() -> StoreBuilder`,
@@ -410,10 +414,12 @@ git commit -m "test: add a synthetic GeoPackage fixture builder for localprovide
 ## Task 3: LocalProvider::open and charted_areas
 
 **Files:**
+
 - Create: `container/localprovider/src/store.rs`
 - Test: same file (`#[cfg(test)]`)
 
 **Interfaces:**
+
 - Consumes: `gpkg::{decode, GeometryKind}`, `fixture::StoreBuilder` (tests), engine types listed in Global Constraints.
 - Produces: `LocalProvider` with `open(path: &std::path::Path, home_country_id: Option<String>) -> rusqlite::Result<LocalProvider>`, and `impl binnacle_engine::Provider for LocalProvider`. Internal helper `fn polygons_to_rings(geom: gpkg::Geometry) -> Vec<Rings>`.
 
@@ -667,9 +673,11 @@ git commit -m "feat: LocalProvider opens a region store and answers charted_area
 ## Task 4: tile_water query
 
 **Files:**
+
 - Modify: `container/localprovider/src/store.rs` (the impl is already written in Task 3; this task adds the test that locks the behavior)
 
 **Interfaces:**
+
 - Consumes: Task 3's `LocalProvider` and `query_plain_polygons`.
 - Produces: no new public surface; verifies `tile_water`.
 
@@ -710,9 +718,11 @@ git commit -m "test: lock tile_water to osm_water bbox queries"
 ## Task 5: foreign_rings query
 
 **Files:**
+
 - Modify: `container/localprovider/src/store.rs` (impl from Task 3; this task adds the test)
 
 **Interfaces:**
+
 - Consumes: Task 3's `LocalProvider` and `query_foreign_polygons`.
 - Produces: verifies `foreign_rings` honors `home_country_id`.
 
@@ -758,6 +768,7 @@ git commit -m "test: lock foreign_rings to the home-country filter"
 ## Task 6: Wire LocalProvider into the router with an EmptyProvider fallback
 
 **Files:**
+
 - Modify: `container/engine/src/types.rs` (add `home_country_id` to `ChannelRouteRequest`)
 - Modify: `container/router/Cargo.toml` (add the localprovider dep)
 - Modify: `container/router/src/lib.rs` (provider selection in the handler)
@@ -766,6 +777,7 @@ git commit -m "test: lock foreign_rings to the home-country filter"
 - Test: `container/router/tests/http_test.rs` (integration: a real route over a fixture store)
 
 **Interfaces:**
+
 - Consumes: `binnacle_localprovider::LocalProvider`, the engine `route_channel`, `EmptyProvider` (already in the router).
 - Produces: the router routes over a configured region store, and declines `no-coverage` when none is configured.
 
@@ -955,12 +967,15 @@ Confirm the relative path from `container/router` to `../localprovider` is prese
 - [ ] **Step 8: Full verification**
 
 Run, all green:
+
 ```bash
 cd container/engine && cargo test && cargo clippy --all-targets -- -D warnings
 cd ../localprovider && cargo test && cargo clippy --all-targets -- -D warnings
 cd ../router && cargo test && cargo clippy --all-targets -- -D warnings && cargo build --release --bin router
 ```
+
 Then build and smoke-test the image once (slow on the Pi, allow a long timeout):
+
 ```bash
 podman build --format docker -t binnacle-router:verify container
 ```

@@ -57,7 +57,7 @@ Standard OGC GeoPackage metadata tables: `gpkg_spatial_ref_sys`, `gpkg_contents`
 Feature tables:
 
 | Table | Columns | Maps to | Notes |
-|-------|---------|---------|-------|
+| ------- | --------- | --------- | ------- |
 | `enc_depth_areas` | `fid INTEGER PRIMARY KEY`, `geom BLOB NOT NULL`, `band TEXT NOT NULL`, `drval1 REAL`, `drval2 REAL` | `ChartedAreas.depth_areas` | One row per ENC DEPARE/DRGARE polygon. `band` is one of `overview general coastal approach harbour berthing` (S-57 DSID usage band 1 to 6). `drval1` to `DepthRange.shallow_meters` (negative is a drying height), `drval2` to `DepthRange.deep_meters`. |
 | `enc_land_areas` | `fid INTEGER PRIMARY KEY`, `geom BLOB NOT NULL`, `band TEXT NOT NULL` | `ChartedAreas.land_areas` | One row per ENC LNDARE polygon, same `band` values. No depth. |
 | `osm_water` | `fid INTEGER PRIMARY KEY`, `geom BLOB NOT NULL` | `TileWater.water` | OSM water polygons clipped to the region. Outer ring then island holes. |

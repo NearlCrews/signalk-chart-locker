@@ -53,16 +53,19 @@ These are project-wide rules copied from the spec and the project CLAUDE.md. The
 ### Task 1 [Phase A]: shared `tileForLngLat` (the Web Mercator inverse)
 
 **Files:**
+
 - Modify `/home/dietpi/src/signalk-binnacle-chart-sources/src/mercator.ts` (today lines 1-18 hold only `webMercatorTileBounds`; add the inverse below it).
 - Create `/home/dietpi/src/signalk-binnacle-chart-sources/test/mercator.test.ts`.
 
 **Interfaces:**
+
 - Consumes: `z`, `x`, `y` semantics from the existing `webMercatorTileBounds`.
 - Produces: `export function tileForLngLat (lng: number, lat: number, z: number): { x: number, y: number }` and `export const MAX_MERCATOR_LAT = 85.0511287798066`.
 
 Steps:
 
 - [ ] Write the failing test. Add to `test/mercator.test.ts`:
+
   ```ts
   import { test } from 'node:test'
   import assert from 'node:assert/strict'
@@ -101,8 +104,10 @@ Steps:
     assert.ok(my >= minY && my <= maxY, 'y falls within the tile')
   })
   ```
+
 - [ ] Run it and watch it fail: `cd /home/dietpi/src/signalk-binnacle-chart-sources && npm test`. Expected FAIL (`tileForLngLat` and `MAX_MERCATOR_LAT` are not exported).
 - [ ] Minimal implementation. Append to `src/mercator.ts`:
+
   ```ts
   // The Web Mercator latitude limit (about plus or minus 85.0511 degrees). Beyond it the projection is
   // undefined, so callers clamp to it before projecting.
@@ -127,17 +132,20 @@ Steps:
     }
   }
   ```
+
 - [ ] Run it and watch it pass: `cd /home/dietpi/src/signalk-binnacle-chart-sources && npm test`. Expected PASS. Then `npm run typecheck`. Expected PASS.
 - [ ] Commit: `feat(chart-sources): add tileForLngLat web mercator inverse`
 
 ### Task 2 [Phase A]: shared `tilesInBbox` and `tileCountInBbox` (the enumerators)
 
 **Files:**
+
 - Modify `/home/dietpi/src/signalk-binnacle-chart-sources/src/mercator.ts` (append the enumerators after `tileForLngLat`).
 - Modify `/home/dietpi/src/signalk-binnacle-chart-sources/src/index.ts` (line 2 today exports `webMercatorTileBounds`; add the new exports).
 - Modify `/home/dietpi/src/signalk-binnacle-chart-sources/test/mercator.test.ts` (append cases).
 
 **Interfaces:**
+
 - Consumes: `ChartSource` from `./types.js` (`minzoom`, `maxzoom`, optional `bounds: [number, number, number, number]`), and `tileForLngLat`.
 - Produces:
   - `export type ZXY = { z: number, x: number, y: number }`
@@ -147,6 +155,7 @@ Steps:
 Steps:
 
 - [ ] Write the failing test. Append to `test/mercator.test.ts`:
+
   ```ts
   import { tilesInBbox, tileCountInBbox } from '../src/mercator.js'
   import type { ChartSource } from '../src/types.js'
@@ -193,8 +202,10 @@ Steps:
     assert.equal(tileCountInBbox(xyz(), [5, 5, 5, 5], [2, 2]), 0)
   })
   ```
+
 - [ ] Run it and watch it fail: `cd /home/dietpi/src/signalk-binnacle-chart-sources && npm test`. Expected FAIL (the enumerators are not exported).
 - [ ] Minimal implementation. Append to `src/mercator.ts`:
+
   ```ts
   import type { ChartSource } from './types.js'
 
@@ -257,10 +268,13 @@ Steps:
     return out
   }
   ```
+
   Add to `src/index.ts`:
+
   ```ts
   export { webMercatorTileBounds, tileForLngLat, tilesInBbox, tileCountInBbox, MAX_MERCATOR_LAT, type ZXY } from './mercator.js'
   ```
+
   (Remove the prior `webMercatorTileBounds`-only export line so it is not duplicated.)
 - [ ] Run it and watch it pass: `cd /home/dietpi/src/signalk-binnacle-chart-sources && npm test`. Expected PASS. Then `npm run typecheck` and `npm run build`. Expected PASS.
 - [ ] Commit: `feat(chart-sources): add tilesInBbox and tileCountInBbox enumerators`
@@ -268,10 +282,12 @@ Steps:
 ### Task 3 [Phase A]: container Web Mercator inverse and lazy enumeration
 
 **Files:**
+
 - Create `/home/dietpi/src/signalk-binnacle-companion/container/tilecache/src/geom.rs`.
 - Modify `/home/dietpi/src/signalk-binnacle-companion/container/tilecache/src/lib.rs` (add `pub mod geom;` to the module list, lines 5-13).
 
 **Interfaces:**
+
 - Consumes: `crate::source::ChartSource` (`minzoom: u32`, `maxzoom: u32`, `bounds: Option<[f64; 4]>`).
 - Produces:
   - `pub const MAX_MERCATOR_LAT: f64 = 85.0511287798066;`
@@ -282,6 +298,7 @@ Steps:
 Steps:
 
 - [ ] Write the failing test. Create `container/tilecache/src/geom.rs` with only the test module first:
+
   ```rust
   #[cfg(test)]
   mod tests {
@@ -333,9 +350,11 @@ Steps:
       }
   }
   ```
+
   Add `pub mod geom;` to `lib.rs` (keep the modules alphabetical: it sorts between `fetcher` and `response`).
 - [ ] Run it and watch it fail: `cd /home/dietpi/src/signalk-binnacle-companion/container && cargo test -p binnacle-tilecache geom`. Expected FAIL (no `tile_for_lng_lat`, `tile_count_in_bbox`, `for_tiles_in_bbox`, or `MAX_MERCATOR_LAT`).
 - [ ] Minimal implementation. Prepend to `container/tilecache/src/geom.rs` (above the test module):
+
   ```rust
   //! The Web Mercator inverse and a lazy tile enumerator, the Rust mirror of the shared package
   //! `tileForLngLat`, `tilesInBbox`, and `tileCountInBbox`. Same formula as the TS copy (same-formula
@@ -425,16 +444,19 @@ Steps:
       }
   }
   ```
+
 - [ ] Run it and watch it pass: `cd /home/dietpi/src/signalk-binnacle-companion/container && cargo test -p binnacle-tilecache geom`. Expected PASS. Then `cargo clippy -p binnacle-tilecache --all-targets -- -D warnings`. Expected PASS.
 - [ ] Commit: `feat(tilecache): add web mercator inverse and lazy tile enumeration`
 
 ### Task 4 [Phase A]: container cache `pinned` column, pinned-aware eviction, batched capped puts, per-source average
 
 **Files:**
+
 - Modify `/home/dietpi/src/signalk-binnacle-companion/container/tilecache/src/cache.rs` (SCHEMA_VERSION line 14, schema lines 70-92, `put` lines 122-149, `evict_to` lines 165-182, add new methods, add tests).
 - Modify `/home/dietpi/src/signalk-binnacle-companion/container/tilecache/src/fetcher.rs` (the three `cache.put` call sites at lines 124, 144, 195, the `store_200`/`negative_cache`/revalidate paths, to pass `pinned: false`).
 
 **Interfaces:**
+
 - Consumes: the existing `CachedTile` struct and `Inner { conn, total_bytes }`.
 - Produces:
   - `SCHEMA_VERSION` bumped from `1` to `2`, schema gains `pinned INTEGER NOT NULL DEFAULT 0`.
@@ -451,6 +473,7 @@ The `pinned` column lives only within a schema version: the version-mismatch bra
 Steps:
 
 - [ ] Write the failing test. Add to the `tests` module in `cache.rs`:
+
   ```rust
   #[test]
   fn a_pinned_tile_survives_eviction_that_drops_unpinned_tiles() {
@@ -494,12 +517,14 @@ Steps:
       assert_eq!(c.stats().unwrap().1, 10, "pin changes no bytes");
   }
   ```
+
   Update the existing `tests` helpers and call sites so they pass the new `pinned` argument: change every `c.put(...)` in the test module to insert `false` before the `now` argument (for example `c.put("s", 1, 0, 0, &tile(3, 200, Some(vec![1, 2, 3])), false, 10)`).
 - [ ] Run it and watch it fail: `cd /home/dietpi/src/signalk-binnacle-companion/container && cargo test -p binnacle-tilecache cache`. Expected FAIL (the `pinned` parameter, `put_many_pinned`, `WarmRow`, and `per_source_avg` do not exist; the schema has no `pinned` column).
 - [ ] Minimal implementation in `cache.rs`:
   - Bump the constant: `const SCHEMA_VERSION: i64 = 2;`
   - Add the column to the `CREATE TABLE` (after `blob BLOB,`): `pinned INTEGER NOT NULL DEFAULT 0,`. The existing version-mismatch branch already drops and recreates, so this is the v1 drop-and-recreate upgrade path; no migration code is needed. Document the consequence in the comment near `SCHEMA_VERSION`: a schema bump drops and recreates `tiles`, so it wipes the pinned box along with the cache. That is acceptable (the cache is disposable and a warm can be re-run), but it means the pinned-box durability guarantee holds only within a schema version, not across a bump.
   - Add the `pinned: bool` parameter to `put` and write it (the cache is disposable, so a column add rebuilds):
+
     ```rust
     pub fn put(&self, source: &str, z: u32, x: u32, y: u32, tile: &CachedTile, pinned: bool, now: i64) -> rusqlite::Result<PutOutcome> {
         let mut inner = self.lock();
@@ -523,7 +548,9 @@ Steps:
         }
     }
     ```
+
   - Make `evict_to` exclude pinned rows: in the windowed `DELETE`, restrict the inner `SELECT ... FROM tiles` to `WHERE pinned = 0` (both the windowed sum source and the outer filter operate on unpinned rows only):
+
     ```rust
     inner.conn.execute(
         "DELETE FROM tiles WHERE rowid IN (
@@ -535,7 +562,9 @@ Steps:
         params![to_free],
     )?;
     ```
+
   - Add the warm batch types and methods:
+
     ```rust
     /// A tile to store as part of a warm, carrying its key and its `CachedTile`.
     pub struct WarmRow {
@@ -621,6 +650,7 @@ Steps:
         rows.collect()
     }
     ```
+
   - In `fetcher.rs`, add `false` to the `pinned` slot at every `state.cache.put(...)` call (the live-proxy and revalidate paths store unpinned): `store_200` (line 124), `negative_cache` (line 144), and the 304 revalidate path (line 195).
 - [ ] Run it and watch it pass: `cd /home/dietpi/src/signalk-binnacle-companion/container && cargo test -p binnacle-tilecache cache && cargo test -p binnacle-tilecache fetcher`. Expected PASS. Then `cargo clippy -p binnacle-tilecache --all-targets -- -D warnings`. Expected PASS.
 - [ ] Commit: `feat(tilecache): add pinned column, pinned-aware eviction, batched capped puts, per-source average`
@@ -628,15 +658,18 @@ Steps:
 ### Task 5 [Phase A]: container `/cache/stats` reports the cap and the per-source average
 
 **Files:**
+
 - Modify `/home/dietpi/src/signalk-binnacle-companion/container/tilecache/src/routes.rs` (the `stats` handler, lines 33-36; add a route test in the `tests` module).
 
 **Interfaces:**
+
 - Consumes: `st.cache.stats()`, `st.cache.per_source_avg()`, and `st.knobs.cap_bytes`.
 - Produces: `GET /cache/stats` JSON shape `{ "rows": <i64>, "bytes": <i64>, "cap": <i64>, "perSourceAvgBytes": { "<sourceId>": <f64>, ... } }`.
 
 Steps:
 
 - [ ] Write the failing test. Add to the `tests` module in `routes.rs`:
+
   ```rust
   #[tokio::test]
   async fn cache_stats_reports_cap_and_per_source_average() {
@@ -655,8 +688,10 @@ Steps:
       assert!(body.contains("\"s\":"), "the warmed source has an average");
   }
   ```
+
 - [ ] Run it and watch it fail: `cd /home/dietpi/src/signalk-binnacle-companion/container && cargo test -p binnacle-tilecache routes::tests::cache_stats_reports_cap`. Expected FAIL (`cap` and `perSourceAvgBytes` are not in the JSON).
 - [ ] Minimal implementation. Replace the `stats` handler in `routes.rs`:
+
   ```rust
   async fn stats(State(st): State<AppState>) -> Json<serde_json::Value> {
       let (rows, bytes) = st.cache.stats().unwrap_or((0, 0));
@@ -675,18 +710,21 @@ Steps:
       }))
   }
   ```
+
 - [ ] Run it and watch it pass: `cd /home/dietpi/src/signalk-binnacle-companion/container && cargo test -p binnacle-tilecache routes`. Expected PASS. Then `cargo clippy -p binnacle-tilecache --all-targets -- -D warnings`. Expected PASS.
 - [ ] Commit: `feat(tilecache): report cap and per-source average from cache stats`
 
 ### Task 6 [Phase A]: container warm-job engine
 
 **Files:**
+
 - Create `/home/dietpi/src/signalk-binnacle-companion/container/tilecache/src/warm.rs`.
 - Modify `/home/dietpi/src/signalk-binnacle-companion/container/tilecache/src/lib.rs` (add `pub mod warm;`).
 - Modify `/home/dietpi/src/signalk-binnacle-companion/container/tilecache/src/state.rs` (add the warm registry, the warm semaphore, and the job-id counter to `AppState`, lines 74-107).
 - Modify `/home/dietpi/src/signalk-binnacle-companion/container/tilecache/src/fetcher.rs` (raise `fetch_upstream` and `acceptable_content_type` to `pub(crate)` so the warm path reuses them; `strong_etag` and `log_cache_err` are already `pub(crate)`).
 
 **Interfaces:**
+
 - Consumes: `crate::state::AppState`, `crate::source::ChartSource`, `crate::geom::{tile_count_in_bbox, for_tiles_in_bbox}`, `crate::cache::{CachedTile, WarmRow}`, `crate::fetcher::{fetch_upstream, acceptable_content_type, strong_etag}`, `crate::upstream::expand_upstream`, `crate::state::now_secs`.
 - Produces (in `warm.rs`):
   - `pub const WARM_CONCURRENCY: usize = 3;` (below `EGRESS_CONCURRENCY` = 8)
@@ -707,6 +745,7 @@ Steps:
 Steps:
 
 - [ ] Write the failing test. Create `container/tilecache/src/warm.rs` with the test module first (it reuses the fetcher test's stub style):
+
   ```rust
   #[cfg(test)]
   mod tests {
@@ -838,8 +877,10 @@ Steps:
       }
   }
   ```
+
 - [ ] Run it and watch it fail: `cd /home/dietpi/src/signalk-binnacle-companion/container && cargo test -p binnacle-tilecache warm`. Expected FAIL (the warm module API does not exist).
 - [ ] Minimal implementation, part 1: extend `AppState` in `state.rs`. Add the imports `use std::sync::atomic::AtomicU64;` and the fields to the struct and `AppState::new`:
+
   ```rust
   // in struct AppState:
   pub warm_jobs: Arc<RwLock<HashMap<String, Arc<Mutex<crate::warm::WarmJob>>>>>,
@@ -850,8 +891,10 @@ Steps:
   warm_semaphore: Arc::new(Semaphore::new(crate::warm::WARM_CONCURRENCY)),
   warm_seq: Arc::new(AtomicU64::new(0)),
   ```
+
 - [ ] Minimal implementation, part 2: in `fetcher.rs` change `async fn fetch_upstream` to `pub(crate) async fn fetch_upstream`, change `fn acceptable_content_type` to `pub(crate) fn acceptable_content_type`, and expose the `Fetched` struct fields by making `struct Fetched` into `pub(crate) struct Fetched { pub(crate) content_type: String, pub(crate) validator: Option<String>, pub(crate) body: Bytes }`.
 - [ ] Minimal implementation, part 3: write `warm.rs` (above the test module):
+
   ```rust
   //! The warm-job engine: enumerate a bbox lazily with the shared inverse, fetch each tile through the
   //! existing guarded egress path, and store it pinned in batched transactions. A warm NEVER evicts: it
@@ -1144,6 +1187,7 @@ Steps:
       }
   }
   ```
+
   Add `pub mod warm;` to `lib.rs`.
 - [ ] Run it and watch it pass: `cd /home/dietpi/src/signalk-binnacle-companion/container && cargo test -p binnacle-tilecache warm`. Expected PASS. Then `cargo clippy -p binnacle-tilecache --all-targets -- -D warnings`. Expected PASS.
 - [ ] Commit: `feat(tilecache): add the warm-job engine with cap enforcement and pinning`
@@ -1151,9 +1195,11 @@ Steps:
 ### Task 7 [Phase A]: container warm HTTP routes
 
 **Files:**
+
 - Modify `/home/dietpi/src/signalk-binnacle-companion/container/tilecache/src/routes.rs` (the `app` router lines 19-27; add the warm handlers and route tests).
 
 **Interfaces:**
+
 - Consumes: `crate::warm::{start_warm, warm_snapshot, cancel_warm, WarmRequest, StartError}`.
 - Produces three routes on the existing router:
   - `POST /warm` body `{ "sources": string[], "bbox": [f64;4], "minzoom": u32, "maxzoom": u32 }` returns `200 { "jobId": "warm-N" }`, `404` on an unknown source, `400` on a bad bbox, zoom, or an over-cap tile count.
@@ -1163,6 +1209,7 @@ Steps:
 Steps:
 
 - [ ] Write the failing test. Add to the `tests` module in `routes.rs` (reuse the existing `spawn_stub`, `dev_state`, `config_json`, and `body_string` helpers):
+
   ```rust
   #[tokio::test]
   async fn warm_route_starts_a_job_and_reports_status() {
@@ -1205,14 +1252,18 @@ Steps:
       assert_eq!(warm.status(), StatusCode::NOT_FOUND);
   }
   ```
+
 - [ ] Run it and watch it fail: `cd /home/dietpi/src/signalk-binnacle-companion/container && cargo test -p binnacle-tilecache routes::tests::warm_route`. Expected FAIL (no warm routes).
 - [ ] Minimal implementation in `routes.rs`. Add the routes to `app`:
+
   ```rust
   .route("/warm", post(warm_start))
   .route("/warm/:job_id", get(warm_status))
   .route("/warm/:job_id/cancel", post(warm_cancel))
   ```
+
   Add the handler types and functions:
+
   ```rust
   #[derive(Deserialize)]
   #[serde(rename_all = "camelCase")]
@@ -1257,6 +1308,7 @@ Steps:
       }
   }
   ```
+
   Note: `start_warm` resolves each id against `state.sources` and rejects an id absent or a style source, so the placeholder `ChartSource` carrying only the id is safe (its other fields are never used for the fetch; the resolved trusted config is). The `minzoom`/`maxzoom` carried on the placeholder are unused after resolution but make the projected-count path consistent.
 - [ ] Run it and watch it pass: `cd /home/dietpi/src/signalk-binnacle-companion/container && cargo test -p binnacle-tilecache routes`. Expected PASS. Then the full workspace gate: `cargo test --workspace`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo build --release --bin router` (and the tilecache binary). Expected PASS.
 - [ ] Commit: `feat(tilecache): add POST /warm, GET /warm/:jobId, and cancel routes`
@@ -1270,15 +1322,18 @@ Steps:
 This is the single, early extension of the shared `test/helpers.ts` `fakeApp()` that the rest of this plan and the PMTiles chart provider plan rely on. After this plan and the chart provider plan, `createPlugin` reads `app.config.configPath` at construction and `doStart` calls `app.getDataDirPath()`, `app.streambundle.getSelfBus(...)`, `app.registerResourceProvider(...)`, and `app.get(...)`. The existing `test/plugin.test.ts` and `test/plugin-integration.test.ts` build the app with `fakeApp()`, so they would throw at construction or in `start()` unless `fakeApp()` provides those. Extend it once, here, and have every later task (and the chart provider plan) rely on it.
 
 **Files:**
+
 - Modify `/home/dietpi/src/signalk-binnacle-companion/test/helpers.ts` (extend the `Recorder` interface and `fakeApp()`).
 
 **Interfaces:**
+
 - Consumes: `node:fs` `mkdtempSync`, `node:os` `tmpdir`, `node:path` `join`.
 - Produces: an extended `Recorder` and `fakeApp()` that adds `config: { configPath: string }`, `error (...args: unknown[]): void`, `getDataDirPath (): string`, `registerResourceProvider (provider: unknown): void`, `get (path: string, handler: unknown): void`, and `streambundle: { getSelfBus (path?: unknown): { onValue (cb: (value: unknown) => void): () => void } }`. `configPath` and `getDataDirPath()` return one per-instance temp directory so persistence and discovery have a real writable directory.
 
 Steps:
 
 - [ ] Write the failing test. Create `test/helpers-fakeapp.test.ts`:
+
   ```ts
   import test from 'node:test'
   import assert from 'node:assert/strict'
@@ -1297,14 +1352,18 @@ Steps:
     assert.equal(typeof unsub, 'function')
   })
   ```
+
 - [ ] Run it and watch it fail: `cd /home/dietpi/src/signalk-binnacle-companion && npm test`. Expected FAIL (`config`, `getDataDirPath`, `error`, `registerResourceProvider`, `get`, and `streambundle` are not on `fakeApp()`).
 - [ ] Minimal implementation. Edit `test/helpers.ts`. Add the imports at the top:
+
   ```ts
   import { mkdtempSync } from 'node:fs'
   import { tmpdir } from 'node:os'
   import { join } from 'node:path'
   ```
+
   Extend the `Recorder` interface:
+
   ```ts
   export interface Recorder {
     status: string[]
@@ -1320,7 +1379,9 @@ Steps:
     streambundle: { getSelfBus (path?: unknown): { onValue (cb: (value: unknown) => void): () => void } }
   }
   ```
+
   Replace `fakeApp()`:
+
   ```ts
   export function fakeApp (): Recorder {
     // One real temp directory per app, used for both the config path and the data dir, so the JSON state
@@ -1341,6 +1402,7 @@ Steps:
     }
   }
   ```
+
 - [ ] Run it and watch it pass: `cd /home/dietpi/src/signalk-binnacle-companion && npm test`. Expected PASS, and the existing `test/plugin.test.ts`, `test/plugin-integration.test.ts`, and `test/container-manager.test.ts` still PASS unchanged (they call `fakeApp()` and now receive the richer fake). Then `npm run typecheck` and `npm run lint`. Expected PASS.
 - [ ] Commit: `test(companion): extend the shared fakeApp with the plugin lifecycle deps`
 
@@ -1349,11 +1411,13 @@ Steps:
 The prewarm box persistence (Task 11) and the PMTiles per-chart override persistence (the chart provider plan) both persist a small JSON state file under a Signal K directory. Hoist that idiom into one sync helper here so the two never diverge into a sync copy and an async copy. Sync matches a small single-writer state file and the existing prewarm store. The chart provider plan imports this helper rather than rolling its own async `readFile`/`writeFile`.
 
 **Files:**
+
 - Create `/home/dietpi/src/signalk-binnacle-companion/src/runtime/json-state.ts`.
 - Create `/home/dietpi/src/signalk-binnacle-companion/test/json-state.test.ts`.
 - Reference: `signalk-crows-nest` persists a JSON state file under `app.getDataDirPath()` (the route-draft budget, `src/plugin/plugin.ts:286` builds the path); the companion standardizes that persistence on this sync helper.
 
 **Interfaces:**
+
 - Consumes: `node:fs` `mkdirSync`/`readFileSync`/`writeFileSync`, `node:path` `dirname`.
 - Produces:
   - `export function readJsonState<T> (path: string, fallback: T): T` (parse the file, returning `fallback` on a missing or corrupt file).
@@ -1362,6 +1426,7 @@ The prewarm box persistence (Task 11) and the PMTiles per-chart override persist
 Steps:
 
 - [ ] Write the failing test. Create `test/json-state.test.ts`:
+
   ```ts
   import test from 'node:test'
   import assert from 'node:assert/strict'
@@ -1389,8 +1454,10 @@ Steps:
     assert.deepEqual(readJsonState(path, { ok: true }), { ok: true })
   })
   ```
+
 - [ ] Run it and watch it fail: `cd /home/dietpi/src/signalk-binnacle-companion && npm test`. Expected FAIL (`src/runtime/json-state.ts` does not exist).
 - [ ] Minimal implementation. Create `src/runtime/json-state.ts`:
+
   ```ts
   /** A small sync JSON state helper: read a JSON file with a typed fallback, or write one (creating its
    * parent directory). Shared by the prewarm store and the PMTiles per-chart override store so the
@@ -1415,6 +1482,7 @@ Steps:
     writeFileSync(path, JSON.stringify(value, null, 2), 'utf8')
   }
   ```
+
 - [ ] Run it and watch it pass: `cd /home/dietpi/src/signalk-binnacle-companion && npm test`. Expected PASS. Then `npm run typecheck` and `npm run lint`. Expected PASS.
 - [ ] Commit: `feat(companion): add a shared sync json-state helper`
 
@@ -1423,17 +1491,20 @@ Steps:
 Port the gate ONCE to `src/shared/admin-gate.ts` (the `src/shared` directory already holds `plugin-id.ts`). This single module gates the plugin's whole `/api` subtree and is imported by both the prewarm routes (Task 12) and the PMTiles chart-management routes (the chart provider plan); neither re-ports it, and the test lives only here. Because `ensureApiAdminGate` is idempotent per app (a `WeakSet`), `addAdminMiddleware('/plugins/signalk-binnacle-companion/api')` runs exactly once even though both `/api/prewarm` and `/api/charts` callers invoke it.
 
 **Files:**
+
 - Create `/home/dietpi/src/signalk-binnacle-companion/src/shared/admin-gate.ts` (ported from `signalk-crows-nest/src/status/admin-gate.ts`, retargeted to this plugin id).
 - Create `/home/dietpi/src/signalk-binnacle-companion/test/admin-gate.test.ts`.
 - Reference: `/home/dietpi/src/signalk-binnacle-companion/src/shared/plugin-id.ts` for `PLUGIN_ID`.
 
 **Interfaces:**
+
 - Consumes: `ServerAPI` from `@signalk/server-api`, `PLUGIN_ID` from `./plugin-id.js`.
 - Produces: `export function ensureApiAdminGate (app: ServerAPI): boolean` (installs `securityStrategy.addAdminMiddleware('/plugins/<PLUGIN_ID>/api')` once per app, idempotent, fails closed).
 
 Steps:
 
 - [ ] Write the failing test. Create `test/admin-gate.test.ts`:
+
   ```ts
   import { test } from 'node:test'
   import assert from 'node:assert/strict'
@@ -1461,8 +1532,10 @@ Steps:
     assert.equal(ensureApiAdminGate(app), false)
   })
   ```
+
 - [ ] Run it and watch it fail: `cd /home/dietpi/src/signalk-binnacle-companion && npm test`. Expected FAIL (`src/shared/admin-gate.ts` does not exist).
 - [ ] Minimal implementation. Create `src/shared/admin-gate.ts`:
+
   ```ts
   /**
    * Admin-gate the plugin's /api subtree, once per app. Plugin routers receive no authentication by
@@ -1511,17 +1584,20 @@ Steps:
     return false
   }
   ```
+
 - [ ] Run it and watch it pass: `cd /home/dietpi/src/signalk-binnacle-companion && npm test`. Expected PASS. Then `npm run typecheck` and `npm run lint`. Expected PASS.
 - [ ] Commit: `feat(companion): port the shared admin gate for the api subtree`
 
 ### Task 11 [Phase A]: plugin prewarm state persistence (the single source of truth)
 
 **Files:**
+
 - Create `/home/dietpi/src/signalk-binnacle-companion/src/runtime/prewarm-store.ts`.
 - Create `/home/dietpi/src/signalk-binnacle-companion/test/prewarm-store.test.ts`.
 - Reference pattern: `signalk-crows-nest/src/plugin/plugin.ts:286` persists JSON under `app.getDataDirPath()`.
 
 **Interfaces:**
+
 - Consumes: `app.getDataDirPath(): string` from `@signalk/server-api`, `node:fs`, `node:path`.
 - Produces:
   - `export interface PositionWarmSettings { enabled: boolean, radiusMeters: number, moveThresholdMeters: number, intervalSecs: number, baseZoom: number, sources: string[] }`
@@ -1535,6 +1611,7 @@ The spec calls this "the Signal K applicationData store". The typed server API e
 Steps:
 
 - [ ] Write the failing test. Create `test/prewarm-store.test.ts`:
+
   ```ts
   import { test } from 'node:test'
   import assert from 'node:assert/strict'
@@ -1561,8 +1638,10 @@ Steps:
     assert.deepEqual(loadPrewarmConfig(dir), DEFAULT_PREWARM_CONFIG)
   })
   ```
+
 - [ ] Run it and watch it fail: `cd /home/dietpi/src/signalk-binnacle-companion && npm test`. Expected FAIL (`prewarm-store.ts` does not exist).
 - [ ] Minimal implementation. Create `src/runtime/prewarm-store.ts`:
+
   ```ts
   /** Persists the prewarm box and the position-warm settings as a JSON state file under the Signal K data
    * directory. This is the single source of truth; the values are deliberately NOT in schema() or
@@ -1623,6 +1702,7 @@ Steps:
     writeJsonState(join(dataDir, FILE), config)
   }
   ```
+
 - [ ] Run it and watch it pass: `cd /home/dietpi/src/signalk-binnacle-companion && npm test`. Expected PASS. Then `npm run typecheck` and `npm run lint`. Expected PASS.
 - [ ] Commit: `feat(companion): persist the prewarm box and settings under the data dir`
 
@@ -1631,11 +1711,13 @@ Steps:
 The POST handlers read `req.body` as already-parsed JSON: the Signal K server parses JSON request bodies before the plugin sub-router runs (see Global Constraints), so no `express.json()` is added here.
 
 **Files:**
+
 - Create `/home/dietpi/src/signalk-binnacle-companion/src/http/prewarm-routes.ts`.
 - Create `/home/dietpi/src/signalk-binnacle-companion/test/prewarm-routes.test.ts`.
 - Modify `/home/dietpi/src/signalk-binnacle-companion/src/plugin/plugin.ts` (the `registerWithRouter` at lines 163-165, and pass `app.getDataDirPath()` plus the tilecache address getter).
 
 **Interfaces:**
+
 - Consumes: `ensureApiAdminGate` from `../shared/admin-gate.js`, `loadPrewarmConfig`/`savePrewarmConfig`/`PrewarmConfig` from `../runtime/prewarm-store.js`, a tilecache address getter `() => string | null`, an injectable fetch.
 - Produces: `export interface PrewarmRouter { get(path, handler); post(path, handler) }` (a structural subset of express), `export interface PrewarmRequest { params: Record<string, string>; body: unknown }`, `export interface PrewarmResponse { status(code): PrewarmResponse; json(value): void; end(): void }`, and `export function registerPrewarmRoutes (router: PrewarmRouter, app: ServerAPI, getAddress: () => string | null, deps?: { dataDir?: string, fetchImpl?: ProxyFetch }): boolean`.
 - Routes mounted only when `ensureApiAdminGate(app)` is true (fail closed):
@@ -1648,6 +1730,7 @@ The POST handlers read `req.body` as already-parsed JSON: the Signal K server pa
 Steps:
 
 - [ ] Write the failing test. Create `test/prewarm-routes.test.ts`:
+
   ```ts
   import { test } from 'node:test'
   import assert from 'node:assert/strict'
@@ -1757,8 +1840,10 @@ Steps:
     assert.equal(out.code, 503)
   })
   ```
+
 - [ ] Run it and watch it fail: `cd /home/dietpi/src/signalk-binnacle-companion && npm test`. Expected FAIL (`prewarm-routes.ts` does not exist).
 - [ ] Minimal implementation. Create `src/http/prewarm-routes.ts`:
+
   ```ts
   /** The admin-gated prewarm and config routes: the single write surface for the prewarm box. They persist
    * the box and the settings (the source of truth) and forward warm operations to the tilecache container.
@@ -1888,23 +1973,28 @@ Steps:
     return true
   }
   ```
+
   Wire it in `plugin.ts`. Import at the top: `import { registerPrewarmRoutes, type PrewarmRouter } from '../http/prewarm-routes.js'`. Change `registerWithRouter` to also mount the prewarm routes (the tile routes stay open; the prewarm routes are gated):
+
   ```ts
   registerWithRouter (router) {
     registerTileRoutes(router as unknown as TileRouter, () => tilecacheAddress)
     registerPrewarmRoutes(router as unknown as PrewarmRouter, app, () => tilecacheAddress)
   }
   ```
+
 - [ ] Run it and watch it pass: `cd /home/dietpi/src/signalk-binnacle-companion && npm test`. Expected PASS. Then `npm run typecheck`, `npm run lint`, and `npm run build`. Expected PASS.
 - [ ] Commit: `feat(companion): add admin-gated prewarm and config routes`
 
 ### Task 13 [Phase A]: pin the new tilecache image tag and bump the shared dependency
 
 **Files:**
+
 - Modify `/home/dietpi/src/signalk-binnacle-companion/src/runtime/tilecache-container.ts` (`DEFAULT_TILECACHE_TAG`, line 11).
 - Modify `/home/dietpi/src/signalk-binnacle-companion/package.json` and `/home/dietpi/src/signalk-binnacle/package.json` (the `signalk-binnacle-chart-sources` dependency range, after the package republish).
 
 **Interfaces:**
+
 - Consumes: the published v2 tilecache image and the published v2 `signalk-binnacle-chart-sources`.
 - Produces: a pinned `DEFAULT_TILECACHE_TAG` and bumped dependency ranges.
 
@@ -1928,11 +2018,13 @@ Steps:
 This task also creates the ONE shared webapp helper that both companion webapp clients use for their base URL: `src/shared/companion/companion-api.ts`. The PMTiles chart-management client (the chart provider plan) imports the same helper, so both clients build `${origin}/plugins/signalk-binnacle-companion/api` one way. Authentication follows the existing webapp scheme: a Bearer token via the shared `authInit(token, init)` from `$shared/signalk` (the same helper `route-draft-client.ts`, the resource clients, and the history client use), with `base` always the server origin and the client owning the path. There is no `credentials` use and no panel-local auth.
 
 **Files:**
+
 - Create `/home/dietpi/src/signalk-binnacle/src/shared/companion/companion-api.ts`.
 - Create `/home/dietpi/src/signalk-binnacle/src/features/prewarm/prewarm-client.ts`.
 - Create `/home/dietpi/src/signalk-binnacle/src/features/prewarm/prewarm-client.test.ts`.
 
 **Interfaces:**
+
 - Consumes: `authInit` from `$shared/signalk`, the plugin routes under `${origin}/plugins/signalk-binnacle-companion/api/...`, an injectable `fetch`.
 - Produces (in `companion-api.ts`):
   - `export const COMPANION_API_PATH = '/plugins/signalk-binnacle-companion/api'`
@@ -1946,6 +2038,7 @@ This task also creates the ONE shared webapp helper that both companion webapp c
 Steps:
 
 - [ ] Write the failing test. Create `prewarm-client.test.ts`:
+
   ```ts
   import { describe, it, expect, vi } from 'vitest'
   import { createPrewarmClient } from './prewarm-client.js'
@@ -1979,8 +2072,10 @@ Steps:
     })
   })
   ```
+
 - [ ] Run it and watch it fail: `cd /home/dietpi/src/signalk-binnacle && npx vitest run src/features/prewarm/prewarm-client.test.ts`. Expected FAIL (module does not exist).
 - [ ] Minimal implementation, part 1. Create the shared base helper `src/shared/companion/companion-api.ts`:
+
   ```ts
   /** The one place the webapp builds the companion plugin api base. Both companion webapp clients (the
    * prewarm client here and the PMTiles chart-management client) call companionApiUrl(origin, path), so
@@ -1992,7 +2087,9 @@ Steps:
     return `${origin}${COMPANION_API_PATH}${path}`
   }
   ```
+
 - [ ] Minimal implementation, part 2. Create `prewarm-client.ts`:
+
   ```ts
   /** The webapp client for the companion prewarm and config routes. The panel never calls the container
    * directly; it always goes through the admin-gated plugin routes, so the container port stays private.
@@ -2064,16 +2161,19 @@ Steps:
     }
   }
   ```
+
 - [ ] Run it and watch it pass: `cd /home/dietpi/src/signalk-binnacle && npx vitest run src/features/prewarm/prewarm-client.test.ts`. Expected PASS.
 - [ ] Commit: `feat(binnacle): add the companion api base helper and the prewarm client`
 
 ### Task 15 [Phase A]: webapp estimate and draw-to-bbox logic (pure)
 
 **Files:**
+
 - Create `/home/dietpi/src/signalk-binnacle/src/features/prewarm/estimate.ts`.
 - Create `/home/dietpi/src/signalk-binnacle/src/features/prewarm/estimate.test.ts`.
 
 **Interfaces:**
+
 - Consumes: `tileCountInBbox`, `CHART_SOURCES`, and `ChartSource` from `signalk-binnacle-chart-sources`; `CacheStats` from `./prewarm-client.js`.
 - Produces:
   - `export const DEFAULT_TILE_BYTES = 25_000`
@@ -2086,6 +2186,7 @@ Steps:
 Steps:
 
 - [ ] Write the failing test. Create `estimate.test.ts`:
+
   ```ts
   import { describe, it, expect } from 'vitest'
   import { estimateBytes, freeCapBytes, exceedsFreeCap, bboxFromRectangle, prewarmableSources, DEFAULT_TILE_BYTES } from './estimate.js'
@@ -2123,8 +2224,10 @@ Steps:
     })
   })
   ```
+
 - [ ] Run it and watch it fail: `cd /home/dietpi/src/signalk-binnacle && npx vitest run src/features/prewarm/estimate.test.ts`. Expected FAIL.
 - [ ] Minimal implementation. Create `estimate.ts`:
+
   ```ts
   /** Pure estimate helpers for the prewarm panel: project the tile count with the shared enumerator and
    * multiply by the per-source byte average from the cache stats, gated against the free cap. The estimate
@@ -2173,6 +2276,7 @@ Steps:
     return [Math.min(...lngs), Math.min(...lats), Math.max(...lngs), Math.max(...lats)]
   }
   ```
+
 - [ ] Run it and watch it pass: `cd /home/dietpi/src/signalk-binnacle && npx vitest run src/features/prewarm/estimate.test.ts`. Expected PASS.
 - [ ] Commit: `feat(binnacle): add prewarm estimate and draw-to-bbox helpers`
 
@@ -2181,12 +2285,14 @@ Steps:
 Design the panel with the UI/UX team (`signalk-ui-designer` plus a second reviewer) before building, kept consistent with the existing `signalk-binnacle` panels: the same control primitives, design tokens, themes, section layout, label voice, and spacing, in the existing SlideOver shell. Reuse the existing control primitive for any field an existing one already covers; never introduce a one-off.
 
 **Files:**
+
 - Create `/home/dietpi/src/signalk-binnacle/src/features/prewarm/PrewarmPanel.svelte`.
 - Create `/home/dietpi/src/signalk-binnacle/src/features/prewarm/prewarm-panel.svelte.test.ts`.
 - Create `/home/dietpi/src/signalk-binnacle/src/features/prewarm/prewarm-draw.ts` (the panel-scoped Terra Draw rectangle instance).
 - Reference primitives: `src/shared/ui/SlideOver.svelte`, `src/shared/ui/UnitField.svelte`, `src/features/layers-panel/LayerToggle.svelte`, `src/styles/buttons.css`, `src/styles/tokens.css`, `src/shared/map/companion.ts` (`detectCompanion`), `src/shared/signalk/auth.svelte.ts` (`writeBlocked`), `src/entities/units/units.svelte.ts` (the units store), `src/features/route-edit/route-edit.ts` (the Terra Draw construction pattern).
 
 **Interfaces:**
+
 - Consumes: `createPrewarmClient` and `CacheStats`/`WarmStatus` from `./prewarm-client.js`; `estimateBytes`, `exceedsFreeCap`, `freeCapBytes`, `prewarmableSources`, `bboxFromRectangle` from `./estimate.js`; `detectCompanion` from `../../shared/map/companion.js`; the auth controller exposing `writeBlocked`; the units store; the shared `MapLibreMap` instance.
 - Produces: a feature-detected, write-token-gated prewarm panel and a `prewarm-draw.ts` module:
   - `export function createPrewarmRectangle (map: MapLibreMap): { start(): void, clear(): void, onChange(cb: (bbox: [number, number, number, number] | null) => void): void, destroy(): void }`
@@ -2194,6 +2300,7 @@ Design the panel with the UI/UX team (`signalk-ui-designer` plus a second review
 Steps:
 
 - [ ] Write the failing test for the panel-scoped draw module and the estimate-gate wiring. Create `prewarm-panel.svelte.test.ts`:
+
   ```ts
   import { describe, it, expect } from 'vitest'
   import { estimateBytes, exceedsFreeCap } from './estimate.js'
@@ -2224,9 +2331,11 @@ Steps:
     })
   })
   ```
+
   (The panel imports the same `canPrewarm` predicate from `estimate.ts`; promote it there so the test and the panel share one definition. Add `export function canPrewarm (...)` to `estimate.ts` with this body and import it in both.)
 - [ ] Run it and watch it fail: `cd /home/dietpi/src/signalk-binnacle && npx vitest run src/features/prewarm/prewarm-panel.svelte.test.ts`. Expected FAIL (`canPrewarm` is not exported).
 - [ ] Minimal implementation, part 1: add `canPrewarm` to `estimate.ts`:
+
   ```ts
   import type { WarmStatus } from './prewarm-client.js'
 
@@ -2241,7 +2350,9 @@ Steps:
     return status === null || status.state !== 'running'
   }
   ```
+
 - [ ] Minimal implementation, part 2: create `prewarm-draw.ts`, a panel-scoped Terra Draw rectangle instance (a second instance from the route editor's, so it does not conflict). Mirror the construction at `route-edit.ts:88`:
+
   ```ts
   /** A panel-scoped Terra Draw instance with only the rectangle mode, separate from the route editor's
    * instance so the two never conflict. Emits the drawn box as a [minLng, minLat, maxLng, maxLat]. */
@@ -2279,6 +2390,7 @@ Steps:
     }
   }
   ```
+
 - [ ] Minimal implementation, part 3: build `PrewarmPanel.svelte` in the SlideOver shell, Svelte 5 runes. The component:
   - Mounts only when `detectCompanion(location.origin)` resolves non-null (feature-detect); otherwise renders nothing.
   - Builds the client with the auth token: `createPrewarmClient(location.origin, auth.token)`, so every call carries the bearer token through `authInit`, matching the webapp's other authenticated server calls. The token is read reactively from the auth controller, so an upgrade re-binds the client.
@@ -2300,10 +2412,12 @@ Steps:
 ### Task 17 [Phase B]: plugin position-warm decision logic (pure)
 
 **Files:**
+
 - Create `/home/dietpi/src/signalk-binnacle-companion/src/runtime/position-warm.ts`.
 - Create `/home/dietpi/src/signalk-binnacle-companion/test/position-warm.test.ts`.
 
 **Interfaces:**
+
 - Consumes: `Position` from `../shared/types.js`, `PositionWarmSettings` from `./prewarm-store.js`.
 - Produces:
   - `export interface WarmTrigger { lastPos: Position | null, lastWarmMs: number, backoffUntilMs: number }`
@@ -2317,6 +2431,7 @@ The throttle, the outside-box trigger, the move threshold, and the all-errors ba
 Steps:
 
 - [ ] Write the failing test. Create `test/position-warm.test.ts`:
+
   ```ts
   import { test } from 'node:test'
   import assert from 'node:assert/strict'
@@ -2380,8 +2495,10 @@ Steps:
     assert.equal(shouldWarm(here, [-122, 37, -121, 38], { ...settings, enabled: false }, fresh, 1_000_000), false)
   })
   ```
+
 - [ ] Run it and watch it fail: `cd /home/dietpi/src/signalk-binnacle-companion && npm test`. Expected FAIL (module does not exist).
 - [ ] Minimal implementation. Create `src/runtime/position-warm.ts`:
+
   ```ts
   /** Pure decision logic for the off-plan position-warm: when the vessel travels outside the prewarmed box,
    * keep a small radius around it warm, throttled and offline-aware. The Signal K read stays in the plugin;
@@ -2439,12 +2556,14 @@ Steps:
     return true
   }
   ```
+
 - [ ] Run it and watch it pass: `cd /home/dietpi/src/signalk-binnacle-companion && npm test`. Expected PASS. Then `npm run typecheck` and `npm run lint`. Expected PASS.
 - [ ] Commit: `feat(companion): add position-warm decision logic`
 
 ### Task 18 [Phase B]: wire the position-warm loop into the plugin lifecycle
 
 **Files:**
+
 - Create `/home/dietpi/src/signalk-binnacle-companion/src/runtime/tilecache-client.ts` (the shared warm POST and status-poll helper, so the position-warmer wiring and any future caller do not re-roll the `http://<address>/warm` fetch and poll).
 - Create `/home/dietpi/src/signalk-binnacle-companion/test/tilecache-client.test.ts`.
 - Create `/home/dietpi/src/signalk-binnacle-companion/src/runtime/position-warmer.ts` (the stateful loop binding the decision logic to the container warm and the navigation.position stream).
@@ -2452,6 +2571,7 @@ Steps:
 - Modify `/home/dietpi/src/signalk-binnacle-companion/src/plugin/plugin.ts` (subscribe in `doStart` after the tilecache address resolves, unsubscribe in `doStop`; keep the position-warm lifecycle state in the `createPlugin` factory scope alongside the existing `launched` and `tilecacheAddress` state).
 
 **Interfaces:**
+
 - Consumes: `shouldWarm`, `bboxAround`, `WarmTrigger` from `./position-warm.js`; `loadPrewarmConfig` from `./prewarm-store.js`; `warmRegion`/`WarmResult` from `./tilecache-client.js`; a warm poster `(bbox, sources, minzoom, maxzoom) => Promise<WarmResult | null>`; a clock `() => number`.
 - Produces (in `tilecache-client.ts`):
   - `export interface WarmResult { errors: number, total: number }`
@@ -2464,6 +2584,7 @@ Steps:
 Steps:
 
 - [ ] Write the failing test for the shared warm client. Create `test/tilecache-client.test.ts`:
+
   ```ts
   import test from 'node:test'
   import assert from 'node:assert/strict'
@@ -2491,8 +2612,10 @@ Steps:
     assert.equal(result, null)
   })
   ```
+
 - [ ] Run it and watch it fail: `cd /home/dietpi/src/signalk-binnacle-companion && npm test`. Expected FAIL (`tilecache-client.ts` does not exist).
 - [ ] Minimal implementation. Create `src/runtime/tilecache-client.ts`:
+
   ```ts
   /** The shared warm client: POST a warm to the tilecache container and poll it to a terminal result. The
    * position-warm loop uses it so the warm POST and the status poll are spelled once, not re-rolled inline.
@@ -2533,10 +2656,12 @@ Steps:
     }
   }
   ```
+
 - [ ] Run it and watch it pass: `cd /home/dietpi/src/signalk-binnacle-companion && npm test`. Expected PASS. Then `npm run typecheck` and `npm run lint`. Expected PASS.
 - [ ] Commit: `feat(companion): add the shared tilecache warm client`
 
 - [ ] Write the failing test. Create `test/position-warmer.test.ts`:
+
   ```ts
   import { test } from 'node:test'
   import assert from 'node:assert/strict'
@@ -2594,8 +2719,10 @@ Steps:
     assert.equal(calls, 2, 'resumes after the backoff')
   })
   ```
+
 - [ ] Run it and watch it fail: `cd /home/dietpi/src/signalk-binnacle-companion && npm test`. Expected FAIL.
 - [ ] Minimal implementation. Create `src/runtime/position-warmer.ts`:
+
   ```ts
   /** The stateful position-warm loop: on each navigation.position fix it decides (via shouldWarm) whether to
    * warm a small radius around the vessel, throttles, and backs off when a warm returns all-errors (an
@@ -2657,13 +2784,17 @@ Steps:
     }
   }
   ```
+
   Wire it into `plugin.ts`. Keep the position-warm lifecycle state in the `createPlugin` factory scope, alongside the existing `launched`, `tilecacheLaunched`, and `tilecacheAddress` state (not at module level, so two plugin instances never share it):
+
   ```ts
   // position-warm lifecycle state (factory scope, like launched and tilecacheAddress):
   let positionUnsub: (() => void) | null = null
   let warmer: PositionWarmer | null = null
   ```
+
   After the tilecache address resolves in `doStart`, build the warmer (its `warm` poster delegates to the shared `warmRegion`, reading the live `tilecacheAddress`) and subscribe:
+
   ```ts
   warmer = createPositionWarmer({
     getConfig: () => loadPrewarmConfig(app.getDataDirPath()),
@@ -2676,6 +2807,7 @@ Steps:
   positionUnsub = app.streambundle.getSelfBus('navigation.position' as unknown as Parameters<typeof app.streambundle.getSelfBus>[0])
     .onValue((delta: { value: unknown }) => { warmer?.onPosition(delta.value as Position) })
   ```
+
   In `doStop`, unsubscribe first: `if (positionUnsub) { positionUnsub(); positionUnsub = null }` and `warmer = null`. Import `createPositionWarmer` and `type PositionWarmer` from `../runtime/position-warmer.js`, `loadPrewarmConfig` from `../runtime/prewarm-store.js`, `warmRegion` from `../runtime/tilecache-client.js`, and the `Position` type.
 - [ ] Run it and watch it pass: `cd /home/dietpi/src/signalk-binnacle-companion && npm test`. Expected PASS. Then `npm run typecheck`, `npm run lint`, and `npm run build`. Expected PASS.
 - [ ] Add a `doStop` unsubscribe test. Extend `test/plugin.test.ts` (or `plugin-integration.test.ts`) so the fake `app.streambundle.getSelfBus` returns a spy unsubscribe and assert it is called on stop. Run `npm test`. Expected PASS.
@@ -2684,16 +2816,19 @@ Steps:
 ### Task 19 [Phase B]: webapp position-warm settings
 
 **Files:**
+
 - Modify `/home/dietpi/src/signalk-binnacle/src/features/prewarm/PrewarmPanel.svelte` (add the position-warm section).
 - Modify `/home/dietpi/src/signalk-binnacle/src/features/prewarm/prewarm-panel.svelte.test.ts` (add the settings persistence test).
 
 **Interfaces:**
+
 - Consumes: `getConfig`/`postConfig` from the prewarm client; `UnitField` for the radius and the move threshold (reading the server length preference); the shared toggle and number primitives.
 - Produces: a position-warm section in the panel: an enable toggle, the radius and the move threshold (through `UnitField`, server length units), the interval and the base zoom, and the source selection, all persisted via `POST /api/prewarm/config`.
 
 Steps:
 
 - [ ] Write the failing test. Add to `prewarm-panel.svelte.test.ts`:
+
   ```ts
   import { vi } from 'vitest'
 
@@ -2710,8 +2845,10 @@ Steps:
     expect(posted[0]).toMatchObject({ positionWarm: { enabled: true, radiusMeters: 5556, intervalSecs: 120 } })
   })
   ```
+
 - [ ] Run it and watch it fail: `cd /home/dietpi/src/signalk-binnacle && npx vitest run src/features/prewarm/prewarm-panel.svelte.test.ts`. Expected FAIL (`settings-payload.js` does not exist).
 - [ ] Minimal implementation, part 1: create `src/features/prewarm/settings-payload.ts`:
+
   ```ts
   /** Build the /api/prewarm/config payload from the panel's position-warm controls. SI units (meters,
    * seconds); the panel converts from the display unit through UnitField before calling this. */
@@ -2722,6 +2859,7 @@ Steps:
     return { positionWarm: settings }
   }
   ```
+
   (Note: `PositionWarmSettings` is defined in the plugin's `prewarm-store.ts`, not the shared package. For the webapp, declare a matching local interface in `settings-payload.ts` rather than importing across repos; keep the field names identical. Adjust the import line to a local `export interface PositionWarmSettings { enabled: boolean, radiusMeters: number, moveThresholdMeters: number, intervalSecs: number, baseZoom: number, sources: string[] }`.)
 - [ ] Minimal implementation, part 2: add the position-warm section to `PrewarmPanel.svelte`: a toggle bound to `enabled`, `UnitField` for `radiusMeters` and `moveThresholdMeters` (the unit comes from the server length preference via the units store, converting display to meters on commit, exactly like `AnchorPanel.svelte:96`), number inputs for `intervalSecs` (minimum 60) and `baseZoom`, and the source checkboxes. On change, call `postConfig(buildConfigPayload(settings))`. Load the current settings with `getConfig()` on open. Keep the section visually consistent with the box section (same primitives, tokens, and spacing).
 - [ ] Run it and watch it pass: `cd /home/dietpi/src/signalk-binnacle && npx vitest run src/features/prewarm/prewarm-panel.svelte.test.ts`. Expected PASS. Then `npm run check`, `npm run lint`, and `npm run build`. Expected PASS.
@@ -2734,10 +2872,12 @@ Steps:
 ### Task 20 [Phase A and B]: docs and release per the SignalK plugin pre-push checklist
 
 **Files:**
+
 - Modify `CHANGELOG.md` and `README.md` in `/home/dietpi/src/signalk-binnacle-companion`, `/home/dietpi/src/signalk-binnacle`, and `/home/dietpi/src/signalk-binnacle-chart-sources`.
 - Modify the `version` and any stale architecture docs (`CLAUDE.md`, `docs/`) made stale by this work.
 
 **Interfaces:**
+
 - Consumes: the completed Phase A and Phase B work, all gates green.
 - Produces: dated CHANGELOG entries, the README "What's New" overwritten to the new version (single most-recent release, never an accumulating list), version bumps across the package, the plugin, and the webapp, and a refreshed `signalk.recommends` list.
 

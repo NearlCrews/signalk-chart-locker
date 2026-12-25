@@ -35,11 +35,13 @@ Discovery, decode and validate and register, the strong-ETag Range serve route, 
 ### Task 1: pmtiles dependency and the nameToId chart-id helper
 
 **Files:**
+
 - Modify: `package.json` (add the `pmtiles` runtime dependency)
 - Create: `src/charts/chart-id.ts`
 - Test: `test/chart-id.test.ts`
 
 **Interfaces:**
+
 - Consumes: nothing.
 - Produces: `nameToId(fileName: string): string`. Maps `"x.pmtiles"` to `"x-pmtiles"`, replacing only the first `.pmtiles` occurrence, identical to the third-party scheme.
 
@@ -107,11 +109,13 @@ git commit -m "feat(charts): add pmtiles dependency and the nameToId id helper"
 ### Task 2: a filesystem-backed pmtiles Source and the fixture builder
 
 **Files:**
+
 - Create: `src/charts/pmtiles-file-source.ts`
 - Create: `test/pmtiles-fixture.ts` (a shared fixture builder, not a test file)
 - Test: `test/pmtiles-file-source.test.ts`
 
 **Interfaces:**
+
 - Consumes: the `Source` and `RangeResponse` types from `pmtiles`.
 - Produces:
   - `class PmtilesFileSource implements Source` with `constructor(filePath: string)`, `getKey(): string` (returns the file path), and `getBytes(offset: number, length: number): Promise<RangeResponse>` (reads bytes off disk, returning fewer than `length` bytes at end of file).
@@ -275,10 +279,12 @@ git commit -m "feat(charts): add a filesystem-backed pmtiles Source and fixture 
 ### Task 3: decode and validate an archive off disk
 
 **Files:**
+
 - Create: `src/charts/pmtiles-metadata.ts`
 - Test: `test/pmtiles-metadata.test.ts`
 
 **Interfaces:**
+
 - Consumes: `PmtilesFileSource` (Task 2), `buildPmtilesFixture` (Task 2), the `PMTiles` class, `TileType`, and `Header` from `pmtiles`.
 - Produces:
   - `type PmtilesFormat = 'mvt' | 'png' | 'jpg' | 'webp' | 'avif'`
@@ -499,10 +505,12 @@ git commit -m "feat(charts): decode and validate a pmtiles archive off disk"
 ### Task 4: the chart registry and the resource-provider registration
 
 **Files:**
+
 - Create: `src/charts/chart-registry.ts`
 - Test: `test/chart-registry.test.ts`
 
 **Interfaces:**
+
 - Consumes: `nameToId` (Task 1), `DecodedPmtiles` (Task 3), the `ResourceProvider` type and `registerResourceProvider` from `@signalk/server-api`.
 - Produces:
   - `const SERVE_BASE = '/plugins/signalk-binnacle-companion/pmtiles'`
@@ -790,10 +798,12 @@ git commit -m "feat(charts): add the chart registry and resource-provider regist
 ### Task 5: the mutual-exclusion detector
 
 **Files:**
+
 - Create: `src/charts/mutual-exclusion.ts`
 - Test: `test/mutual-exclusion.test.ts`
 
 **Interfaces:**
+
 - Consumes: nothing.
 - Produces:
   - `const THIRD_PARTY_PLUGIN_ID = 'pmtiles-chart-provider'`
@@ -893,10 +903,12 @@ git commit -m "feat(charts): detect the third-party pmtiles plugin for mutual ex
 ### Task 6: the discovery watch
 
 **Files:**
+
 - Create: `src/charts/discovery.ts`
 - Test: `test/chart-discovery.test.ts`
 
 **Interfaces:**
+
 - Consumes: `ChartRegistry`, `ChartRecord`, `DEFAULT_SCALE` (Task 4), `nameToId` (Task 1), `decodePmtilesArchive`, `DecodeResult` (Task 3).
 - Produces:
   - `interface ChartNamer { (fileName: string, decoded: DecodedPmtiles): { name: string, description: string, scale: number } }` (lets Task 11 inject the per-chart override; Phase A passes a default namer)
@@ -1122,10 +1134,12 @@ git commit -m "feat(charts): add the debounced discovery watch with realpath con
 ### Task 7: the strong-ETag Range serve route
 
 **Files:**
+
 - Create: `src/http/pmtiles-routes.ts`
 - Test: `test/pmtiles-routes.test.ts`
 
 **Interfaces:**
+
 - Consumes: `ChartRegistry` (Task 4), `nameToId` (Task 1).
 - Produces:
   - `const PMTILES_SERVE_PATH = '/pmtiles/:file'`
@@ -1495,10 +1509,12 @@ git commit -m "feat(charts): serve pmtiles archives with a strong ETag and Range
 This plan runs after the tile cache v2 prewarm plan, so `src/plugin/plugin.ts` already mounts the prewarm routes in `registerWithRouter`, runs the position-warm loop in `doStart`, and tears it down in `doStop`. Every edit below is ADDITIVE to that post-v2 result: the merged `registerWithRouter` mounts the tile routes, the prewarm routes, AND the pmtiles serve route; `doStart` keeps the container wiring and the position-warm setup AND adds `setupCharts`; `doStop` keeps the position-warm unsubscribe and the container teardown AND adds `teardownCharts`. The code blocks below show the full merged bodies, not a replacement of the v2 work. This task also relies on the shared `fakeApp()` extended in the v2 plan (it provides `config.configPath`, `getDataDirPath`, `registerResourceProvider`, `get`, and `streambundle`), so the existing plugin tests keep passing.
 
 **Files:**
+
 - Modify: `src/plugin/plugin.ts`
 - Test: `test/plugin-charts.test.ts`
 
 **Interfaces:**
+
 - Consumes: `ChartRegistry`, `registerChartProvider`, `ChartRouteApp` (Task 4), `startDiscovery`, `DiscoveryHandle` (Task 6), `isThirdPartyPmtilesEnabled` (Task 5), `registerPmtilesServeRoute`, `ServeRouter` (Task 7).
 - Produces: an extended `CompanionConfig` with `chartsPath?: string`, a `chartsPath` schema field, and chart discovery wired through `doStart`, `doStop`, and `registerWithRouter`. No new exported symbols beyond the plugin factory.
 
@@ -1728,10 +1744,12 @@ git commit -m "feat(charts): wire discovery, registration, and the serve route i
 ### Task 9: the webapp provided-path source switch
 
 **Files:**
+
 - Modify: `src/shared/map/pmtiles.ts` (in `signalk-binnacle`)
 - Test: `src/shared/map/pmtiles.test.ts` (in `signalk-binnacle`, add cases)
 
 **Interfaces:**
+
 - Consumes: the `FetchSource`, `NoStoreSource` (existing), and `BlockCachedSource` (existing) classes.
 - Produces:
   - `const COMPANION_PMTILES_PREFIX = '/plugins/signalk-binnacle-companion/pmtiles/'`
@@ -1841,9 +1859,11 @@ The chart-management panel, the per-chart override, and the deferred upload. Fix
 The admin gate is the single `src/shared/admin-gate.ts` created and tested by the tile cache v2 prewarm plan (its `ensureApiAdminGate` and `test/admin-gate.test.ts`). This plan does NOT re-create the module or the test: porting it a second time would put two `gatedApps` `WeakSet`s and two `addAdminMiddleware('/plugins/signalk-binnacle-companion/api')` installs on the same subtree. The chart-management routes (Task 11) import `ensureApiAdminGate` from `../shared/admin-gate.js`, and because that one module's per-app `WeakSet` is idempotent, the middleware installs exactly once even though both the prewarm routes and the chart-management routes gate the same `/api` subtree.
 
 **Files:**
+
 - None created. This task only confirms reliance on the shared module.
 
 **Interfaces:**
+
 - Consumes: `ensureApiAdminGate` from `../shared/admin-gate.js` (already present after the v2 plan), used by Task 11.
 
 - [ ] **Step 1: Confirm the shared gate is present**
@@ -1862,6 +1882,7 @@ This task creates nothing. The import is exercised by Task 11's commit.
 ### Task 11: the per-chart override store and the management routes
 
 **Files:**
+
 - Create: `src/charts/overrides.ts`
 - Create: `src/http/chart-management-routes.ts`
 - Modify: `src/charts/discovery.ts` (export nothing new; the override namer is passed in by the plugin)
@@ -1872,6 +1893,7 @@ This task creates nothing. The import is exercised by Task 11's commit.
 The override store persists through the shared sync `json-state.ts` helper from the v2 plan, so the chart override store and the prewarm store use one persistence idiom rather than a sync copy and an async copy. The store methods are therefore synchronous. The management POST handler reads `req.body` as already-parsed JSON (see Global Constraints: the Signal K server parses bodies before the plugin sub-router runs), so no `express.json()` is added.
 
 **Interfaces:**
+
 - Consumes: `ChartRegistry`, `chartResource` (Task 4), `ChartNamer`, `defaultNamer` (Task 6), `DecodedPmtiles` (Task 3), `ensureApiAdminGate` from `../shared/admin-gate.js` (the v2 shared gate, Task 10), `readJsonState`/`writeJsonState` from `../runtime/json-state.js` (the v2 helper).
 - Produces:
   - `interface ChartOverride { name?: string; description?: string; scale?: number }`
@@ -2233,12 +2255,14 @@ git commit -m "feat(charts): add per-chart overrides and the admin-gated managem
 ### Task 12: the webapp chart-management panel
 
 **Files (in `signalk-binnacle`):**
+
 - Create: `src/features/charts-management/charts-management-client.ts`
 - Create: `src/features/charts-management/ChartsManagementPanel.svelte`
 - Create: `src/features/charts-management/index.ts`
 - Test: `src/features/charts-management/charts-management-client.test.ts`
 
 **Interfaces:**
+
 - Consumes: the companion management routes from Task 11 (`GET /plugins/signalk-binnacle-companion/api/charts`, `POST /plugins/signalk-binnacle-companion/api/charts/:id/override`), the existing `SlideOver.svelte`, the `shared/ui` primitives, and the `panels.css` tokens.
 - Produces:
   - `interface ManagedChart { identifier: string; fileName: string; name: string; description: string; scale: number; bounds?: [number, number, number, number]; minzoom: number; maxzoom: number; format: string; override: { name?: string; description?: string; scale?: number } }`
@@ -2389,9 +2413,11 @@ git commit -m "feat(charts): add the companion chart-management panel"
 This milestone adds a runtime dependency (`pmtiles@^4.4.1`) and a user-facing capability (the plugin serves local PMTiles charts, the webapp routes the provided path through the default browser cache, and the management panel), so it needs its own release. Spec section 9 notes there is NO container rebuild for this milestone: it is plugin and webapp only. If this milestone ships together with the tile cache v2 prewarm milestone, the single combined release task in that plan (its Task 20) may absorb this one, but a release MUST exist; do not leave the new dependency and capability unreleased.
 
 **Files:**
+
 - Modify `CHANGELOG.md`, `README.md`, and `version` in `/home/dietpi/src/signalk-binnacle-companion` and `/home/dietpi/src/signalk-binnacle`, plus any architecture docs (`CLAUDE.md`, `docs/`) made stale by this work.
 
 **Interfaces:**
+
 - Consumes: the completed Phase A and Phase B work, all gates green.
 - Produces: dated and anchored CHANGELOG entries, the README "What's New" overwritten to the new version (single most-recent release, never an accumulating list), version bumps for the plugin and the webapp, and a refreshed `signalk.recommends` list.
 
@@ -2411,7 +2437,7 @@ Steps:
 
 ## Self-Review
 
-**1. Spec coverage**
+### 1. Spec coverage
 
 - Architecture decision, no container (spec 1, 8, 11): the Global Constraints and the Architecture line keep all work in the plugin and webapp; no task touches the container. Covered.
 - Discovery: debounced `fs.watch`, default `<configPath>/charts/pmtiles`, configurable, realpath containment rejecting symlink escape (spec 5 Discovery, 8): Task 6 (`startDiscovery`, `rescanCharts`, `containedRealPath`), Task 8 (`chartsPath` schema, `chartsDirFor`). Covered.
@@ -2426,11 +2452,11 @@ Steps:
 - Dependencies and release (spec 9): Task 1 adds the pure-JS `pmtiles` dependency, and Task 13 is the release (version bump, dated anchored CHANGELOG, README "What's New", `npm audit --omit=dev` clean with `pmtiles` now audited, `signalk.recommends` refresh, and a plugin-ci run on the published commit; no container rebuild). Covered.
 - Testing (spec 10): every behavior listed has a test in Tasks 1 through 12; Task 13 is the release.
 
-**2. Placeholder scan**
+#### 2. Placeholder scan
 
 No "TBD", "TODO", "implement later", "add appropriate error handling", or "similar to Task N". Every code step shows real code; every run step gives an exact command and the expected result. The only prose-only build step is Task 12 Step 6 (the Svelte panel), whose layout is fixed by the design step (Step 1) and whose data contract and client are fully specified in earlier steps; this is intentional because the panel's visual design is delegated to the UI/UX team per the project rule, and the load-bearing logic (the client) is test-covered.
 
-**3. Type consistency**
+##### 3. Type consistency
 
 - `nameToId` (Task 1) is consumed unchanged in Tasks 4, 6, 7.
 - `DecodedPmtiles`, `DecodeResult`, `PmtilesFormat` (Task 3) flow into Tasks 4, 6, 11 with matching field names (`minzoom`, `maxzoom`, `bounds`, `format`, `vectorLayers`, `name`).
@@ -2452,6 +2478,7 @@ No "TBD", "TODO", "implement later", "add appropriate error handling", or "simil
 - The plugin's `registerWithRouter`, `doStart`, and `doStop` edits here (Task 8, Task 11) are ADDITIVE to the post-v2 plugin, which already mounts the prewarm routes and runs the position-warm loop. The merged bodies are shown in those tasks.
 
 Resolved ambiguities recorded for the executor:
+
 - The serve route path tail is the `.pmtiles` filename (param `:file`), resolved to the record via `nameToId`. This keeps the resource identifier as `file-pmtiles` (preserving the id scheme and webapp layer state) while the public url ends in `.pmtiles`, so the webapp's existing `pmtilesUrl` recognition needs no change. The spec's `:id` is this filename param.
 - "Unregister the resource provider" in teardown is implemented as clearing the chart set, because Signal K exposes no `unregisterResourceProvider` and Express no subrouter deregistration. The provider then serves an empty set.
 - Per-chart overrides persist to a JSON file under `app.getDataDirPath()` (where crows-nest also keeps its route-draft budget) through the shared sync json-state helper, since the ServerAPI exposes no applicationData write method and a loopback HTTP write to the server's applicationData would reintroduce the very pattern the spec retires.
