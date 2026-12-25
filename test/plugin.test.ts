@@ -106,7 +106,6 @@ test('createPlugin does not call getDataDirPath at construction', () => {
   // appCopy.getDataDirPath afterward, so getDataDirPath is absent while the factory runs. The plugin
   // must defer every getDataDirPath call to start or registerWithRouter, never the constructor.
   const appWithoutDataDir = {
-    config: { configPath: '/tmp' },
     debug () {},
     setPluginStatus () {},
     setPluginError () {}
@@ -753,7 +752,7 @@ test('route reconciliation starts whether router registration happens before or 
         async stop () { stops++ }
       })) as never
     })
-    const router = { get () {}, post () {}, delete () {} } as never
+    const router = { use () {}, route () {}, get () {}, post () {}, delete () {} } as never
     if (registerFirst) plugin.registerWithRouter?.(router)
     await plugin.start({}, () => {})
     if (!registerFirst) plugin.registerWithRouter?.(router)
@@ -937,9 +936,9 @@ test('an ungatable server reports the unavailable management API instead of a re
   const record = managerRecord()
   setContainerManager(fakeManager({ record, address: null }))
   const app = fakeApp()
-  // A server that exposes no admin middleware: the three /api registrars fail closed and unmount,
+  // A server that provides an incomplete root router: the three /api registrars fail closed and unmount,
   // which used to leave the plugin reporting a healthy state while every panel request answered 404.
-  const ungatable = { ...app, securityStrategy: undefined }
+  const ungatable = { ...app }
   const plugin = createPlugin(ungatable as never)
   plugin.registerWithRouter?.({ get () {}, post () {}, delete () {} } as never)
   await plugin.start({}, () => {})
@@ -966,7 +965,7 @@ test('teardown remains best effort when discovery and region cleanup reject', as
       async stop () { regionStops++; throw new Error('regions stop failed') }
     })) as never
   })
-  plugin.registerWithRouter?.({ get () {}, post () {}, delete () {} } as never)
+  plugin.registerWithRouter?.({ use () {}, route () {}, get () {}, post () {}, delete () {} } as never)
   await plugin.start({}, () => {})
   await assert.doesNotReject(async () => { await plugin.stop() })
   assert.equal(discoveryStops, 1)
@@ -1312,4 +1311,27 @@ test('a retention change during a slow configuration push reaches the container 
     release()
     await plugin.stop()
   }
+})
+
+test('compatible settings saves retain the container and change limits through the live config', async t => {
+  const { record, plugin } = lifecyclePlugin(t)
+  await plugin.start({}, () => {})
+  await plugin.stop({ reason: 'restart' })
+  assert.deepEqual(record.stopped, [])
+  await plugin.start({ tileCache: { cacheCapGiB: 8 } }, () => {})
+  assert.equal(record.ensured.length, 2)
+  assert.deepEqual(record.ensured[1]?.config, record.ensured[0]?.config)
+  await plugin.stop()
+  assert.deepEqual(record.stopped, [TILECACHE_CONTAINER_NAME])
+})
+
+test('a failed launch recovers after the manager becomes ready without another plugin start', async t => {
+  const { record, plugin, ready } = lifecyclePlugin(t, { deps: { startupRetryMs: 10 } })
+  setContainerManager(fakeManager({ throwsOn: ['ensureRunning'] }))
+  await plugin.start({}, () => {})
+  assert.equal(ready(), 503)
+  setContainerManager(fakeManager({ record, address: '127.0.0.1:8080' }))
+  await waitUntil(() => record.ensured.length === 1 && ready() === 200)
+  await plugin.stop()
+  assert.deepEqual(record.stopped, [TILECACHE_CONTAINER_NAME])
 })

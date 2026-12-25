@@ -7,12 +7,21 @@ use chart_locker_tilecache::state::{AppState, Knobs};
 use std::path::Path;
 use std::sync::Arc;
 
-#[tokio::main]
-async fn main() {
+fn main() {
     if std::env::args().nth(1).as_deref() == Some("healthcheck") {
         std::process::exit(healthcheck());
     }
 
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+        .expect("create runtime");
+    runtime.block_on(run());
+    // Dropping a runtime normally waits indefinitely for blocking SQLite workers.
+    runtime.shutdown_timeout(std::time::Duration::from_secs(1));
+}
+
+async fn run() {
     let port = tilecache_port();
     let db = std::env::var("TILECACHE_DB").unwrap_or_else(|_| "/data/tilecache.sqlite".to_string());
     let cap = env_parsed("TILECACHE_CAP_BYTES", 2_147_483_648i64);
@@ -45,9 +54,7 @@ async fn main() {
         }
     }
     let cache = Arc::new(open_or_recreate(Path::new(&db)));
-    if let Err(error) = cache.evict_to(cap) {
-        cache.record_operation_error("startup_cache_eviction_failed", None, &error);
-    }
+    // The first authenticated config enforces the current cap before any source is served.
     let knobs = Knobs {
         cap_bytes: cap,
         scroll_ttl_secs,
@@ -62,28 +69,36 @@ async fn main() {
         .await
         .expect("bind the tilecache port");
     let shutdown_state = state.clone();
-    axum::serve(listener, app(state.clone()))
-        .with_graceful_shutdown(async move {
-            shutdown_signal().await;
-            chart_locker_tilecache::warm::cancel_all_warms(&shutdown_state).await;
-        })
-        .await
-        .expect("serve");
-    if !chart_locker_tilecache::warm::wait_for_warms(&state, std::time::Duration::from_secs(25))
-        .await
-    {
-        eprintln!("event=warm_shutdown_drain_timeout");
+    let (tx, rx) = tokio::sync::oneshot::channel::<()>();
+    let server = axum::serve(listener, app(state.clone())).with_graceful_shutdown(async move {
+        let _ = rx.await;
+    });
+    let serving = std::future::IntoFuture::into_future(server);
+    tokio::pin!(serving);
+    tokio::select! {
+        result=&mut serving=>{result.expect("serve");return;},
+        _=shutdown_signal()=>{}
     }
-    if !chart_locker_tilecache::fetcher::wait_for_fills(&state, std::time::Duration::from_secs(10))
-        .await
+    let _ = tx.send(());
+    let grace = std::time::Duration::from_secs(8);
+    if tokio::time::timeout(grace, async {
+        chart_locker_tilecache::warm::cancel_all_warms(&shutdown_state).await;
+        tokio::join!(
+            async {
+                let _ = serving.await;
+            },
+            chart_locker_tilecache::warm::wait_for_warms(&state, grace),
+            chart_locker_tilecache::fetcher::wait_for_fills(&state, grace)
+        );
+    })
+    .await
+    .is_err()
     {
-        eprintln!("event=fill_shutdown_drain_timeout");
+        eprintln!("event=shutdown_drain_timeout");
     }
 }
 
-/// Open the disposable cache DB, and on a failure that is not a stale schema (open() rebuilds the table
-/// for that) delete the DB and its WAL and shm sidecars once and reopen, so a corrupt cache self-heals
-/// instead of crash-looping the container. A second failure is fatal.
+/// Preserve corrupt files alongside the replacement for manual recovery.
 fn open_or_recreate(path: &Path) -> TileCache {
     match TileCache::open(path) {
         Ok(c) => c,
@@ -105,16 +120,20 @@ fn open_or_recreate(path: &Path) -> TileCache {
                 "event=cache_database_recreating path={} error={e}",
                 path.display()
             );
-            for suffix in ["", "-wal", "-shm"] {
-                let p = if suffix.is_empty() {
-                    path.to_path_buf()
-                } else {
-                    std::path::PathBuf::from(format!("{}{}", path.display(), suffix))
-                };
-                let _ = std::fs::remove_file(&p);
+            let backup = path.with_extension(format!("corrupt-{}", uuid::Uuid::new_v4()));
+            std::fs::create_dir(&backup).expect("create quarantine directory");
+            for suffix in ["-wal", "-shm", ""] {
+                let mut file = path.as_os_str().to_owned();
+                file.push(suffix);
+                let file = Path::new(&file);
+                if file.try_exists().expect("inspect quarantine candidate") {
+                    std::fs::rename(file, backup.join(file.file_name().unwrap()))
+                        .expect("quarantine corrupt cache");
+                }
             }
+            eprintln!("event=cache_quarantined directory={}", backup.display());
             let cache = TileCache::open(path)
-                .expect("recreate the tile cache DB after removing the corrupt one");
+                .expect("recreate the tile cache DB after preserving the corrupt one");
             eprintln!("event=cache_database_recreated path={}", path.display());
             cache
         }
@@ -183,4 +202,27 @@ async fn shutdown_signal() {
         _ = term.recv() => {},
         _ = int.recv() => {},
     }
+}
+
+#[test]
+fn quarantine_preserves_the_original_bytes_before_reopening() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("tilecache.sqlite");
+    let bytes = [9u8; 8192];
+    std::fs::write(&db, bytes).unwrap();
+    let cache = open_or_recreate(&db);
+    assert!(cache.integrity().unwrap());
+    let backup = std::fs::read_dir(dir.path())
+        .unwrap()
+        .flatten()
+        .find(|file| {
+            file.file_name()
+                .to_string_lossy()
+                .starts_with("tilecache.corrupt-")
+        })
+        .unwrap();
+    assert_eq!(
+        std::fs::read(backup.path().join("tilecache.sqlite")).unwrap(),
+        bytes
+    );
 }

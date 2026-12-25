@@ -45,7 +45,6 @@ export async function getRegionByteTotals (address: string, fetchImpl: typeof fe
   }
 }
 
-const POLL_ATTEMPTS = 20
 const POLL_INTERVAL_MS = 500
 const MAX_RETRIES = 3
 const RETRY_DELAY_MS = 1000
@@ -101,8 +100,8 @@ export async function warmRegion (
     const body = (await readBoundedResponseJson(start)) as { jobId?: unknown }
     if (!validWarmJobId(body.jobId)) return null
     const jobId = body.jobId
-    // Poll briefly so the caller learns whether the warm was all-errors (offline) for its backoff decision.
-    for (let i = 0; i < POLL_ATTEMPTS; i++) {
+    // The warmer owns the abort signal and permits only one active job.
+    while (!isAborted(signal)) {
       const status = await fetchWithRetry(`http://${address}/warm/${encodeURIComponent(jobId)}`, {}, fetchImpl, signal)
       if (status.status === 404) return null
       const snap = await readBoundedResponseJson(status)

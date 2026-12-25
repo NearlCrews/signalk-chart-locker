@@ -23,7 +23,7 @@ export interface CacheStats {
   configured: boolean
   ttlDays: number
   bySource: Array<{ source: string, bytes: number, rows: number }>
-  upstream: Record<string, { slow: boolean, timeoutSecs: number, lastTimeoutAt: number }>
+  upstream: Record<string, { slow: boolean, online?: boolean, failures?: number, timeoutSecs: number, lastTimeoutAt: number }>
   diagnostics: {
     diskPressureEvents: number
     warmRejections: number
@@ -82,6 +82,7 @@ function parseUpstream (value: unknown): CacheStats['upstream'] {
     }
     return [source, {
       slow: health.slow,
+      ...(typeof health.online === 'boolean' ? { online: health.online, failures: nonnegativeInteger(health.failures, 'upstream failures') } : {}),
       timeoutSecs: nonnegativeInteger(health.timeoutSecs, `upstream.${source}.timeoutSecs`),
       lastTimeoutAt: nonnegativeInteger(health.lastTimeoutAt, `upstream.${source}.lastTimeoutAt`)
     }]
@@ -104,6 +105,11 @@ export function parseCacheStats (raw: unknown): CacheStats {
     throw new TypeError('cache statistics state flags must be booleans, except diskPressure may be null')
   }
 
+  const bySource = parseBySource(body.bySource)
+  const upstream = parseUpstream(body.upstream)
+  for (const source of Object.keys(upstream)) {
+    if (!bySource.some((row) => row.source === source)) bySource.push({ source, bytes: 0, rows: 0 })
+  }
   return {
     rows: nonnegativeInteger(body.rows, 'rows'),
     bytes: nonnegativeInteger(body.bytes, 'bytes'),
@@ -118,8 +124,8 @@ export function parseCacheStats (raw: unknown): CacheStats {
     diskPressure: body.diskPressure,
     configured: body.configured,
     ttlDays,
-    bySource: parseBySource(body.bySource),
-    upstream: parseUpstream(body.upstream),
+    bySource,
+    upstream,
     diagnostics: {
       diskPressureEvents: nonnegativeInteger(diagnostics.diskPressureEvents, 'diagnostics.diskPressureEvents'),
       warmRejections: nonnegativeInteger(diagnostics.warmRejections, 'diagnostics.warmRejections'),

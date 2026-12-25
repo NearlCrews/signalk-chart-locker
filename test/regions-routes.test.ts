@@ -31,7 +31,7 @@ function fakeRes () {
 
 const securedApp = (): ServerAPI => fakeApp() as unknown as ServerAPI
 
-test('routes are not mounted without a security strategy (fail closed)', () => {
+test('routes are not mounted without a trusted root router (fail closed)', () => {
   const { router, routes } = collector()
   const app = { error: () => {} } as unknown as ServerAPI
   assert.equal(mountRegionsRoutes(router, app, () => 'addr:8080'), false)

@@ -7,108 +7,78 @@
 [![node](https://img.shields.io/badge/node-%3E%3D22-brightgreen.svg)](https://nodejs.org)
 [![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-FFDD00?logo=buymeacoffee&logoColor=black)](https://www.buymeacoffee.com/nearlcrews)
 
-A Signal K plugin that runs a Rust container alongside the server to host a shared tile cache
-and local PMTiles chart serving.
+A Signal K plugin that runs a Rust container alongside the server to host a shared boat-wide tile
+cache and serve local PMTiles charts. When Chart Locker is absent, Binnacle falls back to direct
+upstream tile sources.
 
 > The cached tiles and local chart files are advisory. They are not certified for
 > safety-of-life navigation: always cross-check against official charts and your primary
 > instruments.
 
+## What's new in 0.11.0
+
+- Download, cancel, resume and transfer saved regions from the Signal K panel. View tile ages,
+  check database integrity and configure automatic downloads around the boat.
+- Use low-data mode on metered connections. Cached charts stay available during provider outages,
+  and the panel shows connection failures by source.
+- Keep active downloads across compatible settings saves on servers that supply a restart reason.
+  The plugin uses the matching `v0.11.0` tilecache image.
+
+See the [0.11.0 changelog](https://github.com/NearlCrews/signalk-chart-locker/blob/main/CHANGELOG.md#v0110).
+
 ## What's new in 0.10.0
 
-Version 0.10.0 moves the configuration panel to `signalk-nearlcrews-ui` 0.13.0. The panel compares
-your edits with the configuration the Signal K Admin holds, so an edit undone by hand reads as no
-change, and a plugin nobody has configured opens with Save offered as the way to enable it. Each
-warning banner announces itself on its own, the status note warns when its readout is out of date,
-sizes are read aloud as words, and short number boxes are sized for the digits they hold.
-
-The plugin keeps a scroll-tile retention you changed since startup through every container recovery
-and restart, applies a `signalk-pmtiles-plugin` toggle made while the tile cache was starting, and
-answers 503 rather than a misleading conflict while it is stopped. The tile-cache container now
-builds on Rust 1.100.1 over Debian 13. It returns cleared space to the filesystem in large steps
-rather than one page at a time, checks its control token before it reads a request body, and reports
-disk pressure the way its write gate measures it.
+- **Admin panel polish:** Moves the panel to `signalk-nearlcrews-ui` 0.13.0 with value-based change
+  tracking, standalone alert announcements, spoken byte units, and stale-status warnings.
+- **Stronger plugin recovery:** Retains scroll-tile retention edits across container restarts,
+  applies `signalk-pmtiles-plugin` toggles made during startup, and returns 503 while stopped.
+- **Updated tile-cache container:** Rebuilds on Debian 13, reclaims cleared space in large steps,
+  checks its control token before reading request bodies, and matches disk-pressure reporting to its
+  write gate.
 
 See the [0.10.0 changelog](https://github.com/NearlCrews/signalk-chart-locker/blob/main/CHANGELOG.md#v0100)
 for the full list.
 
-## What it does
-
-Chart Locker is a Signal K server plugin. It manages a container (via the
-[signalk-container](https://github.com/dirkwa/signalk-container) plugin) that runs a Rust service
-alongside the server. That service handles the shared tile cache that every device on the boat reads
-from. The Node.js plugin discovers and serves local `.pmtiles` charts with proper HTTP caching
-semantics, independently of the container runtime.
-
-The plugin side is thin by design. It resolves the `signalk-container` manager, starts the
-tilecache container, and exposes the regions and chart-management HTTP routes. All tile-cache
-compute lives in the container.
-
-The tilecache container also reports its update state in the `signalk-container` Container Manager
-panel: an "up to date" badge, a "checked N ago" timestamp, and a "Check now" button. The check
-reads the GitHub releases of this repository, and because the container image tag is pinned to the
-plugin version, "update available" means a newer Chart Locker release exists: update the plugin in
-the App Store and the container is recreated on the new tag. Offline at sea the check reports the
-last cached result and never fabricates an update. The badge needs `signalk-container` 1.20.2 or
-newer; older versions skip the registration and everything else works unchanged.
-
-When Chart Locker is absent, the Binnacle chartplotter falls back to direct upstream sources for
-tiles. A standalone install of Binnacle is unaffected.
-
 ## Features
 
-- **Shared boat-wide tile cache.** Every raster overlay, the vector basemap, and its glyphs are
-  fetched and cached through the Signal K server. Every device on the boat reads from the same
-  cache, the same tile is never fetched more than once, and the overlays keep rendering offline
-  at sea. Learned vector-style metadata is stored with the cache, so warmed styles, glyphs, sprites,
-  and tiles remain routable after the container restarts without internet access.
-- **Saved regions.** Draw a box in the Binnacle chartplotter and download the raster overlays and
-  the vector basemap covering it into the shared cache before leaving internet coverage. A region
-  that includes a vector basemap also stores its glyphs and sprites, so the basemap renders offline.
-  Each region is named automatically by an optional reverse geocode, saved durably, and can be
-  re-downloaded or deleted. A live byte estimate is re-validated on the server against the
-  saved-regions budget before the download starts, so an over-budget region is refused. The region
-  tiles are pinned and never evicted, and a region never stays stuck downloading.
-- **Auto-cache around the boat.** An optional throttled fill keeps a small tile radius warm around
-  the vessel as it travels outside the saved regions, always LRU-bounded so it never displaces
-  the pinned coverage. A radius that crosses the antimeridian is split into two bounded boxes and
-  completed as one warm job.
-- **Local PMTiles chart provider.** Drop `.pmtiles` archives in the charts folder and the
-  plugin discovers, validates, and registers them without a plugin restart. Each archive is
-  served with a strong ETag and HTTP Range support so the browser cache works. A chart-management
-  panel in the Binnacle chartplotter lists the detected archives. Defers gracefully to
-  `signalk-pmtiles-plugin` when that plugin is enabled.
-- **Operational configuration panel.** Inspect cache usage, filesystem headroom, source health,
-  diagnostics, and chart discovery without leaving the Signal K admin UI. Change scroll retention,
-  clear only unpinned scroll tiles, refresh live state, and request a chart rescan from the same panel.
-  The panel uses the accessible, theme-aware
-  [`signalk-nearlcrews-ui`](https://github.com/NearlCrews/signalk-nearlcrews-ui) primitives and shares
-  its Match Admin, Match device, Light, Dark, and Night preference with other NearlCrews plugin
-  panels. Match Admin follows a theme the Signal K Admin shares and otherwise uses Light, while
-  Match device follows the operating-system color scheme.
+- **Shared boat-wide tile cache:** Fetches and caches raster overlays, the vector basemap, styles,
+  glyphs, and sprites once through a managed Rust container (`signalk-container`) so every device
+  on the boat shares one offline-ready cache.
+- **Saved regions:** Download passage areas in Chart Locker or Binnacle. Pause by cancelling a
+  download, then resume with completed tiles still pinned. Export ready regions for offline transfer.
+- **Auto-cache around the boat:** Optionally keep a throttled, LRU-bounded tile radius warm around
+  the vessel (including antimeridian splits) without evicting pinned regions.
+- **Local PMTiles chart provider:** Discovers, validates, and serves MVT, PNG, JPEG, WebP, and AVIF
+  `.pmtiles` archives with strong ETags and HTTP Range support, deferring cleanly when
+  `signalk-pmtiles-plugin` is enabled.
+- **Container update status:** Reports the pinned image's update state in the `signalk-container`
+  Container Manager panel (`signalk-container` 1.20.2 or newer), staying honest offline.
+- **Operational configuration panel:** Inspect usage, headroom, source health, and chart scans,
+  manage scroll retention, and clear unpinned scroll tiles using the theme-aware
+  [`signalk-nearlcrews-ui`](https://github.com/NearlCrews/signalk-nearlcrews-ui) panel.
+
+## Screenshots
+
+| Light | Dark | Night red |
+| ----- | ---- | --------- |
+| ![Light configuration panel](assets/screenshots/config-panel.png) | ![Dark configuration panel](assets/screenshots/config-panel-dark.png) | ![Night-red configuration panel](assets/screenshots/config-panel-night.png) |
 
 ## Requirements
 
-- Signal K server >= 2.24.0, which provides the React 19.2 Admin host required by the configuration
-  panel.
+- Signal K server >= 2.24.0 (React 19.2 Admin host for the configuration panel).
 - Node.js >= 22.
-- A Signal K Admin browser or embedded WebView with native CSS `@scope`: Chromium or Edge 118,
-  Firefox 146, or Safari 17.4 and newer.
-- [signalk-container](https://www.npmjs.com/package/signalk-container) >= 1.20.0 and a container
-  runtime (Podman or Docker) accessible to Signal K are required for tile caching, saved-region
-  downloads, position warming, and reverse geocoding. Local PMTiles discovery and serving continue
-  without them. Version 1.20.2 or newer is recommended for the Container Manager update badge.
-- [Binnacle Chartplotter](https://www.npmjs.com/package/signalk-binnacle) 0.15.4 or newer for reliable
-  saved-region create and re-download recovery, plus the regions and chart-management panels.
-  Binnacle 0.15.3 and older do not accept Chart Locker's recovery-pending response.
+- An Admin browser or WebView supporting CSS `@scope` (Chromium or Edge 124, Firefox 146, or
+  Safari 17.5 and newer).
+- [signalk-container](https://www.npmjs.com/package/signalk-container) >= 1.20.0 with Podman or
+  Docker for tile caching, saved regions, position warming, and reverse geocoding (1.20.2+ for the
+  update badge). Local PMTiles serving works without it.
+- [Binnacle Chartplotter](https://www.npmjs.com/package/signalk-binnacle) 0.15.4 or newer for
+  saved-region recovery and chart-management panels.
 
-On a secured Signal K server 2.31 or newer, chart tiles, styles, readiness checks, and PMTiles files
-are available to authenticated `readonly`, `readwrite`, and administrator users. An older secured
-server limits every plugin route to administrators, so chart clients there need an administrator
-session.
-Saving regions, changing cache settings, reverse geocoding, and editing chart metadata always
-require an administrator session. Signal K servers with security disabled expose the read routes
-without a login.
+On secured Signal K servers 2.31 or newer, read routes accept authenticated `readonly`, `readwrite`,
+and administrator users; older secured servers restrict every plugin route to administrators.
+Admin operations (saving regions, changing cache settings, reverse geocoding, and editing chart
+metadata) always require an administrator session.
 
 ## Installation
 
@@ -122,180 +92,55 @@ cd ~/.signalk
 npm install signalk-chart-locker
 ```
 
-## Configuration
+**From source.** See the
+[development guide](https://github.com/NearlCrews/signalk-chart-locker/blob/main/docs/development.md).
 
-After installation, enable the plugin in the Signal K plugin configuration panel. Chart Locker
-starts the tilecache container automatically when Signal K restarts. No further configuration is
-required for the tile cache or the PMTiles provider.
+## Quick start
 
-**Tile cache capacity.** The cache cap slider moves in 4 GiB steps from 4 through 32 GiB. On a new
-configuration, the panel recommends a share of the free space on the filesystem that will hold the
-cache: about 80 percent when at least 16 GiB is free, and about 50 percent below that so a small disk
-keeps more headroom. The recommendation is floored to the nearest 4 GiB, never drops below 4 GiB, and
-never exceeds 32 GiB. When an external cache path is configured and available, its filesystem is
-measured. If it is unavailable, the panel clearly reports that free-space guidance has fallen back to
-the Signal K data filesystem.
+1. **Enable Chart Locker** in the Signal K plugin configuration panel and restart if prompted. The
+   tilecache container starts automatically with sensible defaults.
+2. **Size the cache:** Adjust the 4 to 32 GiB cache cap (and optional saved-regions budget) if
+   needed, or point **External cache drive** in Advanced at a mounted absolute host path.
+3. **Add local charts:** Drop `.pmtiles` files into `~/.signalk/charts/pmtiles` (or a configured
+   relative folder). Chart Locker watches, validates, and registers them automatically.
+4. **Save passage areas** in **Saved regions and offline charts**. Select **New region**, enter
+   bounds and zoom levels, choose sources and select **Download region**. Check the region is ready
+   before leaving coverage. Binnacle also offers these downloads under **Offline charts**.
+5. **Limit mobile data** by enabling **Low-data mode** in Advanced. Check source health, tile ages
+   and the last successful download in the panel.
 
-The saved-regions budget is a ceiling on pinned region tiles. Leave it at 0 to use half the cache
-cap. It must not exceed the cache cap. This budget does not remove space from the scroll cache until
-a region is saved. A region download pins its tiles and evicts only unpinned scroll tiles to make
-room. Pinned tiles are never evicted by scroll-cache pressure.
+For cache policy, external drive permissions, Nominatim privacy, container health checks, and
+recovery procedures, see the
+[Operations guide](https://github.com/NearlCrews/signalk-chart-locker/blob/main/docs/OPERATIONS.md)
+and [HTTP API reference](https://github.com/NearlCrews/signalk-chart-locker/blob/main/docs/API.md).
 
-Cache-cap reductions are applied transactionally. If the requested cap is below the bytes that
-saved coverage currently pins, the tile cache rejects the reduction without publishing partial
-settings. The previous container configuration remains active when one exists; a fresh container
-whose retained database already exceeds its first requested cap remains unconfigured. Increase the
-cap, or delete saved coverage and redownload only the regions that fit, before retrying the lower
-value.
+## Documentation
 
-The settings panel also provides live cache operations: total, pinned, and scroll usage; remaining
-saved-region headroom; actual filesystem free space; per-source usage and upstream health; scroll
-retention; and a safe clear action that preserves saved-region tiles. The cache keeps 256 MiB of
-filesystem headroom outside its configured cap. Under disk pressure it continues serving fetched
-tiles without writing them and reports the degraded state in the panel.
-
-**Scroll retention.** Set retention from 0 through 365 days. A value of 0 disables age-based
-removal. The clear action removes every unpinned scroll tile and preserves saved-region and other
-pinned tiles. Retention changes are persisted even when the container is temporarily unavailable and
-are pushed again on the next start.
-
-**External cache drive.** The Advanced section accepts an absolute host path for a USB SSD, NVMe
-drive, or other cache filesystem. A relative path is rejected. Create the directory first, and make
-sure a removable drive is mounted before Signal K starts. With the default rootless Podman mapping,
-grant the Signal K host user read and write access. With Docker or rootful Podman configurations that
-retain container IDs, grant UID and GID 65532 access. If `disableUserNamespaceRemap` is enabled,
-verify the effective host ownership used by the runtime and grant that identity access. Chart Locker
-treats the path as required and refuses to start the tilecache instead of silently filling the Signal
-K data filesystem when the path is absent. The PMTiles provider remains available, and the plugin
-error identifies the missing path.
-
-**Reverse geocoding.** Region auto-naming is enabled by default and can be disabled in Advanced.
-When enabled, starting a region download may send the box-center latitude and longitude, rounded to
-five decimal places, to OpenStreetMap Nominatim. The container applies one application-wide request
-per second, keeps up to 256 successful lookups in memory for 24 hours, and never sends a request while
-the control is disabled. The cache is cleared when the container restarts. A disabled or unavailable
-geocoder does not block a region download; the chartplotter uses an editable coordinate-derived name.
-
-**PMTiles charts.** Place `.pmtiles` files in `charts/pmtiles` under the Signal K configuration
-directory, which is `~/.signalk/charts/pmtiles` on a default install. Chart Locker creates that
-directory on first start, then detects and registers archives automatically. To use a different
-directory, set the PMTiles charts directory in the plugin configuration to a path relative to the
-Signal K configuration directory. If `signalk-pmtiles-plugin` is already enabled, Chart Locker
-surfaces a clear status and defers to it.
-
-Vector (MVT) and raster (PNG, JPEG, WebP, and AVIF) PMTiles archives are all supported. An archive
-with any other tile type is reported as invalid in the panel.
-
-The panel reports valid and invalid archives, their latest scan time, and each validation error. Use
-the Rescan charts action after copying files when an operating-system watch event was delayed.
-
-The charts path must be relative to the Signal K configuration directory and cannot escape it with
-`..`. The optional image tag in Advanced must be a valid OCI tag. Invalid settings are shown next to
-the configuration and rejected again by the plugin before any container work starts.
-
-Saving cache limits, chart discovery settings, or container settings can reapply configuration or
-recreate the tile-cache container. The panel summarizes that restart impact before saving.
-
-## Reliability and recovery
-
-Chart Locker probes the tilecache through the host-side address that Signal K uses. After three
-consecutive failures, it runs the healthcheck inside the container. If the container is healthy but
-the published port is unreachable, Chart Locker restarts the container, resolves the port again, and
-restores its source and budget configuration before reporting recovery. Failed recovery attempts are
-rate-limited for five minutes and remain visible in the plugin status.
-
-The health payload also carries configuration readiness, so an automatic Docker or Podman restart
-that leaves the process healthy but clears its in-memory sources triggers the same configuration
-restore without another container restart.
-
-- State files are written through a flushed temporary file and atomically renamed, preventing a
-  partial JSON document after power loss.
-- A database-aware health check verifies SQLite before the container reports healthy. The plugin
-  separately reports whether the source and budget configuration push has completed.
-- If the disposable cache database is recreated, saved regions whose pinned bytes disappeared are
-  marked `needs-redownload` instead of remaining falsely ready.
-- A rejected or failed region replacement keeps the prior usable pins. Accepted warm starts whose
-  response is lost are recovered by region ID, while a confirmed missing job is reconciled to an
-  error instead of leaving the region stuck downloading.
-- Position-warm, saved-region, chart override, and direct plugin configuration inputs are validated
-  at their server boundaries.
-
-See [Operations](https://github.com/NearlCrews/signalk-chart-locker/blob/main/docs/OPERATIONS.md) for
-status interpretation, diagnostics, recovery procedures, and structured log events. See the
-[HTTP API](https://github.com/NearlCrews/signalk-chart-locker/blob/main/docs/API.md) for the plugin
-routes and validation limits.
-
-## Configuration panel
-
-| Light | Dark | Night red |
-| ----- | ---- | --------- |
-| ![Light configuration panel](assets/screenshots/config-panel.png) | ![Dark configuration panel](assets/screenshots/config-panel-dark.png) | ![Night-red configuration panel](assets/screenshots/config-panel-night.png) |
-
-## Development
-
-This project targets Node.js 22 or newer. The Rust container is a Cargo workspace under
-`container/` and uses the pinned Rust 1.100.1 toolchain. TypeScript compilation uses the 7.0 native
-compiler, while ESLint's type-aware parser uses the TypeScript 6 compiler API compatibility package.
-ESLint remains on the latest 9.x release until neostandard and eslint-plugin-react support ESLint 10.
-
-```bash
-git clone https://github.com/NearlCrews/signalk-chart-locker.git
-cd signalk-chart-locker
-npm ci
-npx --no-install playwright install --with-deps chromium firefox webkit # one-time browser install
-npm run typecheck   # TypeScript type-check
-npm run lint        # ESLint
-npm test            # node --test unit tests
-npm run test:browser:cross # production panel remote in Chromium, Firefox, WebKit, and mobile Chromium
-npm run build       # clean and compile dist/, then build the panel remote
-npm run check:package
-npm run licenses:rust:check # verify locked Rust runtime attribution
-npm audit           # runtime and build-time dependencies
-```
-
-Rust (Cargo workspace):
-
-```bash
-cd container
-cargo test --locked --workspace --all-features
-cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
-cargo build --locked --release --bin tilecache --all-features
-cargo install cargo-audit --version 0.23.0 --locked
-cargo audit --file Cargo.lock
-cd ..
-TILECACHE_BIN="$PWD/container/target/release/tilecache" npm run test:node-rust-contract
-```
-
-Before a release, also verify the panel in a real browser and follow the repository's protected
-release workflow. Publishing the npm package or creating the version tag requires explicit owner
-approval.
+- [Operations guide](https://github.com/NearlCrews/signalk-chart-locker/blob/main/docs/OPERATIONS.md)
+- [HTTP API reference](https://github.com/NearlCrews/signalk-chart-locker/blob/main/docs/API.md)
+- [Development guide](https://github.com/NearlCrews/signalk-chart-locker/blob/main/docs/development.md)
+- [Dependency and workflow updates](https://github.com/NearlCrews/signalk-chart-locker/blob/main/docs/DEPENDENCY_UPDATES.md)
+- [Changelog](https://github.com/NearlCrews/signalk-chart-locker/blob/main/CHANGELOG.md)
+- [Contributing](https://github.com/NearlCrews/signalk-chart-locker/blob/main/.github/CONTRIBUTING.md)
+- [Security policy](https://github.com/NearlCrews/signalk-chart-locker/blob/main/.github/SECURITY.md)
 
 ## License
 
-The Node.js plugin is MIT licensed. The Rust tile-cache workspace is Apache-2.0 licensed. See
-the [MIT license](https://github.com/NearlCrews/signalk-chart-locker/blob/main/LICENSE), the
-[Apache 2.0 license](https://github.com/NearlCrews/signalk-chart-locker/blob/main/LICENSE-APACHE), and
-[third-party notices](https://github.com/NearlCrews/signalk-chart-locker/blob/main/THIRD_PARTY_NOTICES.md).
-Locked Rust runtime dependency licenses are recorded in the
-[Rust license report](https://github.com/NearlCrews/signalk-chart-locker/blob/main/RUST_THIRD_PARTY_LICENSES.md).
-The software is provided
-"AS IS", without warranty of any kind.
-
-## Acknowledgments
-
-Chart Locker is written and maintained by [Nearl Crews](https://github.com/NearlCrews). It
-relies on:
-
-- [Signal K Project](https://signalk.org/) for the open marine data standard.
-- [signalk-container](https://github.com/dirkwa/signalk-container) for container lifecycle
-  management.
-- [signalk-nearlcrews-ui](https://github.com/NearlCrews/signalk-nearlcrews-ui) for the shared
-  configuration-panel design system.
-
-Chart Locker pairs with the
-[Binnacle Chartplotter](https://www.npmjs.com/package/signalk-binnacle).
+The Node.js plugin is MIT licensed and the Rust tile-cache workspace is Apache-2.0 licensed. See
+[LICENSE](https://github.com/NearlCrews/signalk-chart-locker/blob/main/LICENSE),
+[LICENSE-APACHE](https://github.com/NearlCrews/signalk-chart-locker/blob/main/LICENSE-APACHE),
+[THIRD_PARTY_NOTICES.md](https://github.com/NearlCrews/signalk-chart-locker/blob/main/THIRD_PARTY_NOTICES.md),
+and
+[RUST_THIRD_PARTY_LICENSES.md](https://github.com/NearlCrews/signalk-chart-locker/blob/main/RUST_THIRD_PARTY_LICENSES.md).
+The software is provided "AS IS", without warranty of any kind.
 
 ## Support
+
+Maintained by [Nearl Crews](https://github.com/NearlCrews). Built on
+[Signal K](https://signalk.org/),
+[signalk-container](https://github.com/dirkwa/signalk-container), and
+[signalk-nearlcrews-ui](https://github.com/NearlCrews/signalk-nearlcrews-ui), and paired with
+[Binnacle Chartplotter](https://www.npmjs.com/package/signalk-binnacle).
 
 Find this project useful? You can support its continued development by
 [buying me a coffee](https://www.buymeacoffee.com/nearlcrews).

@@ -27,6 +27,7 @@ export interface ChartsConfig {
 /** The advanced group: settings most installs never change. */
 export interface AdvancedConfig {
   /** Whether reverse geocoding may contact the configured provider to name a saved region. */
+  lowData?: boolean
   geocodingEnabled: boolean
   /** The container image tag to run. Blank keeps the tag pinned to the plugin version. */
   imageTag: string

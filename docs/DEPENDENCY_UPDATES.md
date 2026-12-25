@@ -20,18 +20,10 @@ resolves for type-aware linting. Sibling plugins declare a plain `typescript` de
 this repository is deliberately different, and the split is the reason. Verify after any change to
 either package that `npx tsc --version` still reports 7.x and that `npm run lint:code` still runs.
 
-ESLint 10 requires Node.js 20.19 or newer and flat configuration, but compatibility also depends on
-the peer ranges declared by neostandard and eslint-plugin-react. Keep ESLint on the latest 9.x
-release while either peer range excludes 10.x, and re-evaluate the major upgrade when both packages
-support it. As of October 2026 both still block it: eslint-plugin-react 7.37.5, which the panel's
-React rules use directly, declares `eslint: ^9.7` at the top of its range and its ESLint 10
-compatibility change (jsx-eslint/eslint-plugin-react pull request 4022, tracked by issue 4027) is
-unreleased, and neostandard's stable 0.13.0 declares `eslint: ^9.0.0` (its ESLint 10 support is
-merged but published only as the 0.14.0 prerelease, neostandard issue 350). Installing ESLint 10
-against either fails npm's peer resolution. Drop this hold when a stable eslint-plugin-react and a
-stable neostandard both admit ESLint 10. ESLint 9 reached end of life on 2026-08-06 and npm marks its
-releases deprecated, so the hold keeps an unmaintained linter in the development toolchain. It never
-reaches the published package, which is why the hold is acceptable while the peers catch up.
+ESLint 10 requires Node.js 20.19 or newer and flat configuration. Chart Locker runs ESLint 10 with
+`neostandard` 0.14.x and `@eslint-react/eslint-plugin` 5.x, both of which support ESLint 10
+directly. Keep the flat ESLint config aligned with the TypeScript 6 compiler API package until
+`typescript-eslint` supports TypeScript 7 natively.
 
 `engines.node` states the runtime floor and nothing else. Derive it from the runtime-facing closure,
 meaning `dependencies` plus `peerDependencies` walked transitively: today that is 9 packages topping

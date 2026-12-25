@@ -22,6 +22,7 @@ export type ConfigAction =
   | { type: 'setCacheCapGiB', giB: number }
   | { type: 'setRegionsBudgetGiB', giB: number }
   | { type: 'setChartsPath', path: string }
+  | { type: 'setLowData', enabled: boolean }
   | { type: 'setGeocodingEnabled', enabled: boolean }
   | { type: 'setImageTag', tag: string }
   | { type: 'setCacheVolumeSource', path: string }
@@ -55,6 +56,8 @@ export function configReducer (state: ChartLockerConfig, action: ConfigAction): 
       return setGroupField<'tileCache', keyof TileCacheConfig>(state, 'tileCache', 'regionsBudgetGiB', action.giB)
     case 'setChartsPath':
       return setGroupField<'charts', keyof ChartsConfig>(state, 'charts', 'path', action.path)
+    case 'setLowData':
+      return setGroupField<'advanced', keyof AdvancedConfig>(state, 'advanced', 'lowData', action.enabled)
     case 'setGeocodingEnabled':
       return setGroupField<'advanced', keyof AdvancedConfig>(state, 'advanced', 'geocodingEnabled', action.enabled)
     case 'setImageTag':

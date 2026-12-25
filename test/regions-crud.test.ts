@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import type { ServerAPI } from '@signalk/server-api'
 import { fakeApp, makeRegionsRouter, fakeRegionsRes, mountRegionsRoutes, type RecordedRoute } from './helpers.js'
 
-/** The Recorder fake carries the slice registerRegionsRoutes reads (securityStrategy, getDataDirPath). */
+/** The Recorder fake carries the slice registerRegionsRoutes reads (getDataDirPath). */
 const app = (): ServerAPI => fakeApp() as unknown as ServerAPI
 const WARM_BOOT_ID = '0123456789abcdef0123456789abcdef'
 const warmJobId = (counter: number): string => `warm-${WARM_BOOT_ID}-${counter}`
@@ -762,4 +762,65 @@ test('DELETE /api/regions/:id relays a container refusal with its explanation an
   assert.equal(responded[0]?.status, 409)
   assert.deepEqual(responded[0]?.body, { error: 'region warm did not stop' })
   assert.equal(listRegions(dataDir).length, 1)
+})
+
+test('cancelling a refresh preserves its last successful timestamp', async () => {
+  const dataDir = mkdtempSync(join(tmpdir(), 'region-cancel-'))
+  const { saveRegionsStore, DEFAULT_REGIONS_STORE, listRegions } = await import('../src/runtime/regions-store.js')
+  const id = 'region-1'
+  saveRegionsStore(dataDir, {
+    ...DEFAULT_REGIONS_STORE,
+    regions: [{ id, name: 'Bay', bbox: [-10, 50, 10, 60], sourceIds: ['depth-gebco'], minzoom: 6, maxzoom: 12, createdAt: 1, lastDownloadedAt: 2, lastAttemptAt: 3, bytes: 50, status: 'downloading' }]
+  })
+  const jobId = warmJobId(1)
+  let cancelled = false
+  const fetchImpl = async (url: string, init?: { method?: string }) => {
+    if (url.endsWith('/warm/' + jobId + '/cancel') && init?.method === 'POST') {
+      cancelled = true
+      return new Response(null, { status: 204 })
+    }
+    if (url.includes('/warm/')) return Response.json({ jobId, state: cancelled ? 'cancelled' : 'running', done: 0, total: 1, skipped: 0, bytes: 0, errors: 0 })
+    if (url.includes('/cache/region/')) return Response.json({ bytes: 50 })
+    throw new Error(url)
+  }
+  const { router, routes } = makeRegionsRouter()
+  mountRegionsRoutes(router, app(), () => '127.0.0.1:9999', { dataDir, fetchImpl })
+  const cancel = routes.find(r => r.path.endsWith('/:id/cancel'))!
+  const { responded, res } = fakeRegionsRes()
+  await cancel.handler({ params: { id }, body: null }, res)
+  assert.equal(responded[0]?.status, 204)
+  await routes.find(r => r.path.endsWith('/:id/status'))!.handler({ params: { id }, body: null }, fakeRegionsRes().res)
+  const region = listRegions(dataDir)[0]!
+  assert.equal(region.status, 'cancelled')
+  assert.equal(region.lastDownloadedAt, 2)
+  assert.equal(region.lastAttemptAt, 3)
+  const list = routes.find(r => r.method === 'GET' && r.path === '/api/regions')!
+  const reply = fakeRegionsRes()
+  await list.handler({ params: {}, body: null }, reply.res)
+  const [wire] = reply.responded[0]!.body as Array<{ status: string, stopReason: string }>
+  assert.equal(wire?.status, 'error')
+  assert.equal(wire?.stopReason, 'cancelled')
+})
+
+test('archive import accepts only a UUID and assigns a new local region id', async () => {
+  const dataDir = mkdtempSync(join(tmpdir(), 'region-import-'))
+  const { listRegions } = await import('../src/runtime/regions-store.js')
+  const archive = '00000000-0000-4000-8000-000000000001'
+  const { router, routes } = makeRegionsRouter()
+  let calls = 0
+  const fetchImpl = async () => {
+    calls++
+    return Response.json({ region: { ...CREATE_BODY, id: 'original', createdAt: 1, lastDownloadedAt: 2, status: 'ready' }, bytes: 123 })
+  }
+  mountRegionsRoutes(router, app(), () => '127.0.0.1:9999', { dataDir, fetchImpl })
+  const route = routes.find(r => r.path === '/api/regions/import')!
+  for (const value of ['../' + archive, archive]) {
+    const { responded, res } = fakeRegionsRes()
+    await route.handler({ params: {}, body: { archive: value } }, res)
+    assert.equal(responded[0]?.status, value === archive ? 200 : 400)
+  }
+  assert.equal(calls, 1)
+  const saved = listRegions(dataDir)[0]!
+  assert.notEqual(saved.id, 'original')
+  assert.equal(saved.bytes, 123)
 })

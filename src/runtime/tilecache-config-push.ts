@@ -19,6 +19,7 @@ export interface TilecacheConfigPayload {
   positionWarmBudgetBytes: number
   scrollTtlSecs: number
   geocodingEnabled: boolean
+  lowData?: boolean
 }
 
 /**

@@ -62,7 +62,7 @@ test('cache-info measures the configured external path and reports a missing-dri
   assert.deepEqual(out.body, { freeGiB: 10, recommendedCapGiB: 4, storage: 'data-directory', usingFallback: true })
 })
 
-test('cache-info is not mounted without a security strategy (fail closed)', () => {
+test('cache-info is not mounted without a trusted root router (fail closed)', () => {
   const { router, routes } = collector()
   const app = { error: () => {} } as unknown as ServerAPI
   assert.equal(registerCacheInfoRoute(router, app), false)

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import {
   ChartRegistry,
   chartResource,
-  registerChartProvider,
+  registerChartProvider, registerChartRoutes,
   serveUrl,
   type ChartRecord
 } from '../src/charts/chart-registry.js'
@@ -52,6 +52,7 @@ test('registerChartProvider exposes the live registry through the v2 provider an
     registerResourceProvider (p: ResourceProvider) { provider = p }
   }
   registerChartProvider(app as never, registry)
+  registerChartRoutes(app as never, registry, () => true)
   registry.set(record('sf.pmtiles'))
 
   const list = await provider!.methods.listResources({})
@@ -61,7 +62,7 @@ test('registerChartProvider exposes the live registry through the v2 provider an
   await assert.rejects(() => provider!.methods.getResource('nope'))
 
   const res = new FakeRes()
-  routes['/signalk/v1/api/resources/charts']({ params: {} }, res)
+  routes['/resources/charts']({ params: {} }, res)
   assert.equal(Object.keys(res.body as object).length, 1)
 })
 
@@ -73,15 +74,16 @@ test('the v1 single-chart route returns an existing chart resource by identifier
     registerResourceProvider () {}
   }
   registerChartProvider(app as never, registry)
+  registerChartRoutes(app as never, registry, () => true)
   registry.set(record('sf.pmtiles'))
 
   const res = new FakeRes()
-  routes['/signalk/v1/api/resources/charts/:identifier']({ params: { identifier: 'sf-pmtiles' } }, res)
+  routes['/resources/charts/:identifier']({ params: { identifier: 'sf-pmtiles' } }, res)
   assert.equal(res.statusCode, 200)
   assert.equal((res.body as { identifier: string }).identifier, 'sf-pmtiles')
 })
 
-test('the v1 single-chart route returns 404 for unknown chart identifier', () => {
+test('the v1 single-chart route defers an unknown chart identifier', () => {
   const registry = new ChartRegistry()
   const routes: Record<string, (req: { params: Record<string, string> }, res: FakeRes) => void> = {}
   const app = {
@@ -89,11 +91,14 @@ test('the v1 single-chart route returns 404 for unknown chart identifier', () =>
     registerResourceProvider () {}
   }
   registerChartProvider(app as never, registry)
+  registerChartRoutes(app as never, registry, () => true)
 
   const res = new FakeRes()
-  routes['/signalk/v1/api/resources/charts/:identifier']({ params: { identifier: 'nope' } }, res)
-  assert.equal(res.statusCode, 404)
-  assert.equal(res.body, 'Not found')
+  let deferred = false
+  const handler = routes['/resources/charts/:identifier'] as (req: unknown, res: FakeRes, next: () => void) => void
+  handler({ params: { identifier: 'nope' } }, res, () => { deferred = true })
+  assert.equal(deferred, true)
+  assert.equal(res.body, undefined)
 })
 
 test('every start registers the v2 provider again, and the v1 routes only once', () => {
@@ -104,9 +109,11 @@ test('every start registers the v2 provider again, and the v1 routes only once',
   const routes: string[] = []
   const app = { get (path: string) { routes.push(path) }, registerResourceProvider () { providers++ } }
   registerChartProvider(app as never, registry)
+  registerChartRoutes(app as never, registry, () => true)
   registerChartProvider(app as never, registry)
+  registerChartRoutes(app as never, registry, () => true)
   assert.equal(providers, 2)
-  assert.deepEqual(routes, ['/signalk/v1/api/resources/charts/:identifier', '/signalk/v1/api/resources/charts'])
+  assert.deepEqual(routes, ['/resources/charts/:identifier', '/resources/charts'])
 })
 
 test('getResource returns one property as a value, and rejects a property the chart lacks', async () => {
@@ -163,19 +170,19 @@ test('the v1 routes defer to the next handler while the provider is not active',
     get (path: string, handler: (req: { params: Record<string, string> }, res: FakeRes, next: () => void) => void) { routes[path] = handler },
     registerResourceProvider () {}
   }
-  registerChartProvider(app as never, registry, () => active)
+  registerChartRoutes(app as never, registry, () => active)
   let deferred = 0
   const list = new FakeRes()
-  routes['/signalk/v1/api/resources/charts']!({ params: {} }, list, () => { deferred++ })
+  routes['/resources/charts']!({ params: {} }, list, () => { deferred++ })
   const one = new FakeRes()
-  routes['/signalk/v1/api/resources/charts/:identifier']!({ params: { identifier: 'sf-pmtiles' } }, one, () => { deferred++ })
+  routes['/resources/charts/:identifier']!({ params: { identifier: 'sf-pmtiles' } }, one, () => { deferred++ })
   assert.equal(deferred, 2)
   assert.equal(list.body, undefined)
   assert.equal(one.body, undefined)
 
   active = true
   const served = new FakeRes()
-  routes['/signalk/v1/api/resources/charts']!({ params: {} }, served, () => { deferred++ })
+  routes['/resources/charts']!({ params: {} }, served, () => { deferred++ })
   assert.equal(deferred, 2)
   assert.equal(Object.keys(served.body as object).length, 1)
 })

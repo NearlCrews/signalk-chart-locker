@@ -2,10 +2,11 @@
 
 Use these maintained references for current Chart Locker behavior:
 
-- [README](../README.md): overview, installation, configuration, reliability, and development
+- [README](../README.md): overview, features, requirements, installation, and quick start
 - [Operations](OPERATIONS.md): readiness, cache policy, saved-region recovery, diagnostics, storage,
   and troubleshooting
 - [HTTP API](API.md): browser-facing and admin-gated plugin routes, bodies, validation, and errors
+- [Development](development.md): toolchain, build, test, Rust container, and integration-test guide
 - [Security policy](../.github/SECURITY.md): supported versions, reporting, trust boundaries, and audits
 - [Contributing](../.github/CONTRIBUTING.md): project conventions and required verification
 - [Dependency updates](DEPENDENCY_UPDATES.md): pinned workflow, toolchain, and base-image update policy

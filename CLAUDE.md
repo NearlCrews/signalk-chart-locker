@@ -38,8 +38,8 @@ native libraries.
 - Cache writes preserve at least 256 MiB of filesystem headroom and degrade without failing tile
   delivery when that reserve would be consumed.
 - Durable JSON state uses atomic replacement. Do not replace it with direct writes.
-- Management routes use the shared admin gate and fail closed when Signal K cannot provide a security
-  strategy.
+- Management routes use the shared admin gate and fail closed when Signal K cannot provide its
+  admin-protected root plugin router.
 - Local chart directories must remain inside the Signal K configuration directory. External cache
   paths must be absolute.
 - Optional providers and update services must detect absence, degrade cleanly, and explain the missing

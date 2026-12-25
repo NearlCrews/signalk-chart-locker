@@ -133,6 +133,7 @@ const incrementDatasetCount = (name: keyof DOMStringMap): number => {
   return next
 }
 
+let offlineState = 'downloading'
 window.fetch = async (input, init): Promise<Response> => {
   const rawUrl = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
   const url = new URL(rawUrl, window.location.origin)
@@ -145,6 +146,21 @@ window.fetch = async (input, init): Promise<Response> => {
       statusMessage: 'Tilecache at 127.0.0.1:8080; ready.'
     }])
   }
+  if (path.endsWith('/api/regions') && init?.method === 'POST') {
+    offlineState = 'downloading'
+    return jsonResponse({ jobId: 'fixture' })
+  }
+  if (path.endsWith('/api/regions')) {
+    return jsonResponse([{ id: 'demo', name: 'Lake St Clair', sourceIds: ['seamark'], status: offlineState, tileCount: 8, minzoom: 4, maxzoom: 6 }])
+  }
+  if (path.endsWith('/api/regions/demo/cancel') || path.endsWith('/api/regions/demo/redownload')) {
+    offlineState = path.endsWith('cancel') ? 'cancelled' : 'ready'
+    return new Response(null, { status: 204 })
+  }
+  if (path.endsWith('/api/regions/demo/export')) return jsonResponse({ archive: 'abc' })
+  if (path.endsWith('/api/cache/integrity')) return jsonResponse({ ok: true })
+  if (path.endsWith('/api/sources')) return jsonResponse([{ id: 'seamark', title: 'Seamarks' }])
+  if (path.endsWith('/api/position-warm/config')) return jsonResponse({ enabled: true, radiusMeters: 500, moveThresholdMeters: 100, baseZoom: 9, intervalSecs: 120, sources: ['seamark'] })
   if (path.endsWith('/api/cache-info')) {
     if (parameters.has('fail-cache-info')) return jsonResponse({ error: 'fixture failure' }, 503)
     return jsonResponse({
@@ -194,7 +210,7 @@ window.fetch = async (input, init): Promise<Response> => {
       })
     }
     return jsonResponse({
-      charts: [{ id: 'local-one' }, { id: 'local-two' }],
+      charts: ['one', 'two'].map(name => ({ identifier: name, name, fileName: name + '.pmtiles', scale: 10000 })),
       invalid: [],
       discovery: { lastScanAt: FIXTURE_LAST_SCAN_AT }
     })

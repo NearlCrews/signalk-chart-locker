@@ -168,7 +168,7 @@ test('POST /api/charts/rescan waits for the scan and returns discovery status', 
   assert.deepEqual(res.body, { discovery: { valid: 0, invalid: 0, lastScanAt: 123 } })
 })
 
-test('routes are not mounted without a security strategy (fail closed)', () => {
+test('routes are not mounted without a trusted root router (fail closed)', () => {
   const get: Record<string, unknown> = {}
   const post: Record<string, unknown> = {}
   const app = { error: () => {} } as unknown as ServerAPI

@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { appendFile, mkdtemp, rm } from 'node:fs/promises'
 import { createServer as createHttpServer } from 'node:http'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -153,6 +153,7 @@ test('Node control clients satisfy the real Rust tilecache contract', { skip: co
       headers: warmHeaders,
       body: JSON.stringify({
         sources: [NOAA_SOURCE_ID],
+        regionId: 'contract',
         bbox: IN_NOAA_COVERAGE,
         minzoom: NOAA_ZOOMS[0],
         maxzoom: NOAA_ZOOMS[1]
@@ -174,6 +175,25 @@ test('Node control clients satisfy the real Rust tilecache contract', { skip: co
     assert.equal(snapshot.total, expectedTiles, 'Rust warming must match the shared TypeScript tile count')
     assert.equal(upstreamHits, expectedTiles, 'Rust warming must fetch each covered NOAA tile once')
 
+    const control = async (path: string, data: unknown): Promise<Response> =>
+      await fetch(`http://${address}${path}`, { method: 'POST', headers: warmHeaders, body: JSON.stringify(data) })
+    assert.deepEqual(await (await control('/cache/integrity', {})).json(), { ok: true })
+    const totals = await (await fetch(`http://${address}/cache/regions`)).json() as { details: { contract: { tileCount: number, oldestFetchedAt: number } } }
+    assert.equal(totals.details.contract.tileCount, expectedTiles)
+    assert.ok(totals.details.contract.oldestFetchedAt > 0)
+    const archiveResponse = await control('/archive/export', { id: 'contract', sourceIds: [NOAA_SOURCE_ID] })
+    assert.equal(archiveResponse.status, 200)
+    const { archive } = await archiveResponse.json() as { archive: string }
+    const id = '7647a19c-cb9c-48ca-b3c6-a7ebd7afc117'
+    assert.equal((await fetch(`http://${address}/cache/region/contract`, { method: 'DELETE', headers: warmHeaders })).status, 204)
+    assert.equal((await control('/cache/clear-scroll', {})).status, 200)
+    const restored = await control('/archive/import', { archive, id })
+    assert.equal(restored.status, 200)
+    assert.equal((await restored.json() as { bytes: number }).bytes, expectedTiles * 4)
+    assert.equal(upstreamHits, expectedTiles)
+    await appendFile(join(dir, archive + '.clr'), 'corrupt')
+    assert.equal((await control('/archive/import', { archive, id })).status, 422)
+    assert.equal((await control('/archive/import', { archive: '../invalid', id })).status, 422)
     assert.equal((await fetch(`http://${address}/warm/region/missing`)).status, 404)
     assert.equal((await fetch(`http://${address}/cache/clear-scroll`, { method: 'POST' })).status, 401)
     assert.equal((await fetch(`http://${address}/cache/clear-scroll`, {

@@ -8,8 +8,10 @@ Signal K host.
 
 ## Access control
 
-Management routes under `/api` use the Signal K admin middleware. If the server cannot provide a
-security strategy, Chart Locker fails closed and does not mount them.
+Signal K applies its administrator middleware to the root plugin router. Chart Locker mounts
+management routes under `/api` only on that root and fails closed on an incomplete host router.
+When server security is disabled, Signal K allows unauthenticated access to the management API.
+Enable server security before sharing access with untrusted clients.
 
 On Signal K server 2.31 or newer, the tile, style, readiness, and PMTiles GET routes use the
 `readonly` access scope and are available to authenticated `readonly`, `readwrite`, and
@@ -19,7 +21,7 @@ Tile source identifiers come from the trusted source catalog, and PMTiles files 
 the discovered registry.
 
 Chart management, saved-region management, cache configuration, cache clearing, and reverse
-geocoding remain administrator-only. A 401 or 403 from an `/api` route should be checked against
+geocoding require administrator access on secured servers. A 401 or 403 from an `/api` route should be checked against
 `/skServer/loginStatus` before prompting the user to sign in because a valid non-administrator
 session and a route-permission failure are distinct conditions. A 401 always concerns the caller's
 own Signal K session: the tile-cache container authenticates the plugin with a private control token
@@ -48,7 +50,7 @@ resource provider for `charts` and also serves the v1 read routes directly:
 | Method | Route | Purpose |
 | ------ | ----- | ------- |
 | GET | `/signalk/v1/api/resources/charts` | Every valid chart, keyed by identifier |
-| GET | `/signalk/v1/api/resources/charts/:identifier` | One chart, or 404 |
+| GET | `/signalk/v1/api/resources/charts/:identifier` | One local chart, or pass the request to the next provider |
 
 Each resource carries `identifier`, `name`, `description`, `type` (always `tilelayer`), `scale`,
 `minzoom`, `maxzoom`, `format`, `layers`, an optional `bounds`, and `url` and `tilemapUrl` pointing
@@ -72,6 +74,7 @@ paths keep answering.
 | ------ | ----- | ------- | -------- |
 | GET | `/api/cache-info` | None | Free GiB, recommended cap, measured storage, and fallback state |
 | GET | `/api/cache/stats` | None | Cache totals, budgets, source state, readiness, filesystem state, diagnostics, and persisted `ttlDays` |
+| POST | `/api/cache/integrity` | None | Runs SQLite integrity check and returns `{ "ok": true }` on success |
 | POST | `/api/cache/config` | `{ "ttlDays": 0..365 }` | 204 after persistence and container acceptance |
 | POST | `/api/cache/clear-scroll` | None | Container totals for freed rows and bytes |
 
@@ -114,14 +117,23 @@ Important cache-stat fields include:
 }
 ```
 
+The `upstream` object is keyed by catalog source ID. Each observed source reports `online`,
+`failures` since process start and `retryAt` (Unix seconds, zero after success), alongside its
+adaptive timeout. An absent source has no observations. A request during backoff uses eligible
+cached data without probing the provider.
+
 ## Saved regions
 
 | Method | Route | Purpose |
 | ------ | ----- | ------- |
-| GET | `/api/regions` | Lists durable region metadata with current `cachedBytes` |
+| GET | `/api/sources` | Lists downloadable sources with `id` and `title` |
+| GET | `/api/regions` | Lists metadata with `cachedBytes`, `tileCount` and `oldestFetchedAt` when available |
 | POST | `/api/regions` | Validates, estimates, persists, and starts a region warm |
 | GET | `/api/regions/:id/status` | Returns the active warm snapshot and reconciles terminal state |
-| POST | `/api/regions/:id/redownload` | Replaces the region's pins with a new warm job |
+| POST | `/api/regions/:id/redownload` | Resumes or refreshes a region, keeping the last complete set until promotion |
+| POST | `/api/regions/:id/cancel` | Requests cancellation of the latest running job (204), or 409 if none |
+| POST | `/api/regions/:id/export` | Writes a ready region beside the cache database and returns `archive` and `entries` |
+| POST | `/api/regions/import` | Accepts `{ "archive": "<uuid>" }` and returns `region` with a new local ID |
 | DELETE | `/api/regions/:id` | Removes container pins, then durable metadata |
 
 Create request:
@@ -151,6 +163,19 @@ Validation rules:
   `perSourceAvgBytes` contains measured means and may contain fractional byte values. The plugin
   rounds each mean up before estimation so the admission check remains conservative. The container
   also enforces actual tile-count and transferred-byte limits while downloading.
+
+`lastAttemptAt` records when a download started. Only a successful download advances
+`lastDownloadedAt`. Times are Unix seconds. Tile count and oldest fetch time describe successful
+tile rows in the promoted region, excluding negative responses and separate style assets.
+`oldestFetchedAt` is null for an empty set. For compatibility with Binnacle 0.15.4, the region list
+uses `status: "error"` with `stopReason: "cancelled"` after cancellation. Low disk space produces
+`status: "capped"` with `stopReason: "diskPressure"`. A budget cap has no stop reason. The job
+endpoint likewise reports disk pressure as `state: "capped"` with the same reason and preserves
+its existing `state: "cancelled"` value.
+
+Archives use UUID filenames with a `.clr` extension. Requests accept the UUID only. A busy archive
+operation returns 409. An incompatible, incomplete or over-budget archive returns 422. See the
+[offline transfer instructions](OPERATIONS.md#transfer-a-region).
 
 A successful create response contains `{ "region": ..., "jobId": "..." }`, with
 `region.cachedBytes` initialized to `0`. Because warm starts are non-idempotent, an accepted create

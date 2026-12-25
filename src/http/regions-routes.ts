@@ -10,7 +10,7 @@ import { ensureApiAdminGate } from '../shared/admin-gate.js'
 import { CONTAINER_FETCH_TIMEOUT_MS } from '../runtime/container-fetch.js'
 import {
   loadRegionsStore, mutateRegionsStore, type PositionWarmSettings,
-  addRegion, updateRegion, removeRegion, listRegions, isValidRegionBbox, inPositionWarmRange,
+  addRegion, parseRegionState, updateRegion, removeRegion, listRegions, isValidRegionBbox, inPositionWarmRange,
   reconcilePositionWarmSources, MAX_REGION_NAME_LENGTH, MAX_SAVED_REGIONS, MAX_SOURCE_ID_LENGTH, MAX_SOURCE_IDS,
   MAX_WARM_ZOOM, POSITION_WARM_RANGES, scrollTtlSecsFromDays, type SavedRegion, type RegionStatus
 } from '../runtime/regions-store.js'
@@ -339,11 +339,18 @@ export function registerRegionsRoutes (router: RegionsRouter, app: ServerAPI, ge
     }
   }
 
-  const allRegionBytes = async (address: string): Promise<Record<string, number> | null> => {
+  const allRegionBytes = async (address: string, details: Map<string, object>): Promise<Record<string, number> | null> => {
     try {
       const response = await fetchImpl(`http://${address}${CONTAINER_REGIONS_PATH}`)
       if (!response.ok) return null
-      const body = (await readBoundedResponseJson(response)) as { regions?: unknown }
+      const body = (await readBoundedResponseJson(response)) as { regions?: unknown, details?: unknown }
+      if (isRecord(body.details)) {
+        for (const [id, info] of Object.entries(body.details)) {
+          if (isRecord(info) && isNonnegativeSafeInteger(info.tileCount) && (info.oldestFetchedAt === null || isNonnegativeSafeInteger(info.oldestFetchedAt))) {
+            details.set(id, { tileCount: info.tileCount, oldestFetchedAt: info.oldestFetchedAt })
+          }
+        }
+      }
       return readRegionByteTotals(body.regions)
     } catch {
       return null
@@ -352,7 +359,7 @@ export function registerRegionsRoutes (router: RegionsRouter, app: ServerAPI, ge
 
   const statusFromSnapshot = (snapshot: WarmSnapshot): RegionStatus => {
     if (snapshot.state === 'done' && snapshot.errors === 0) return 'ready'
-    if (snapshot.state === 'capped') return 'capped'
+    if (snapshot.state === 'capped' || snapshot.state === 'cancelled' || snapshot.state === 'diskPressure') return snapshot.state
     return 'error'
   }
 
@@ -365,9 +372,9 @@ export function registerRegionsRoutes (router: RegionsRouter, app: ServerAPI, ge
     const result = await regionBytes(address, regionId, region.bytes)
     const status = statusFromSnapshot(snapshot)
     const patch: Partial<SavedRegion> = {}
-    if (region.status !== status || region.lastDownloadedAt === null) {
+    if (region.status !== status || (status === 'ready' && region.lastDownloadedAt === null)) {
       patch.status = status
-      patch.lastDownloadedAt = nowUnixSecs()
+      if (status === 'ready') patch.lastDownloadedAt = nowUnixSecs()
     }
     if (result.authoritative && region.bytes !== result.bytes) patch.bytes = result.bytes
     if (Object.keys(patch).length > 0) persistRegionUpdate(dataDir, regionId, patch)
@@ -587,6 +594,16 @@ export function registerRegionsRoutes (router: RegionsRouter, app: ServerAPI, ge
     return relay(res, fetchImpl(`http://${address}/geocode?lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lon)}`))
   })
 
+  router.get('/api/sources', async (_req, res) => {
+    const { CHART_SOURCES } = await loadChartSources()
+    res.status(200).json(CHART_SOURCES.filter(isWarmableSource).map(({ id, title }) => ({ id, title })))
+  })
+
+  router.post('/api/cache/integrity', async (_req, res) => {
+    const address = withAddress(res); if (address === null) return
+    return relay(res, rawFetch(`http://${address}/cache/integrity`, { method: 'POST', headers: mutationHeaders(), signal: AbortSignal.any([lifecycleController.signal, AbortSignal.timeout(600_000)]) }))
+  })
+
   router.get('/api/regions', async (_req, res) => {
     const address = getAddress()
     let regions: SavedRegion[]
@@ -599,11 +616,16 @@ export function registerRegionsRoutes (router: RegionsRouter, app: ServerAPI, ge
         return source !== undefined && isWarmableSource(source)
       })
       regions = listRegions(dataDir)
-      const totals = address === null ? null : await allRegionBytes(address)
+      const details = new Map<string, object>()
+      const totals = address === null ? null : await allRegionBytes(address, details)
       // A region saved before a source became time-dynamic still lists it, and the container silently
       // stores nothing for it. Report those ids so a client does not present the region as complete.
       const dtos = regions.map((region) => ({
         ...region,
+        // Binnacle 0.15.4 validates a closed status enum. Add the reason without breaking its list.
+        ...(region.status === 'cancelled' ? { status: 'error', stopReason: region.status } : {}),
+        ...(region.status === 'diskPressure' ? { status: 'capped', stopReason: region.status } : {}),
+        ...details.get(region.id),
         unavailableSourceIds: region.sourceIds.filter((id) => chartSourceById(id) === undefined),
         timeDynamicSourceIds: timeDynamicSourceIds(region.sourceIds, chartSourceById),
         cachedBytes: totals?.[region.id] ?? (totals === null ? region.bytes : 0)
@@ -683,6 +705,7 @@ export function registerRegionsRoutes (router: RegionsRouter, app: ServerAPI, ge
       maxzoom,
       createdAt: nowUnixSecs(),
       lastDownloadedAt: null,
+      lastAttemptAt: nowUnixSecs(),
       bytes: 0,
       status: 'downloading'
     }
@@ -796,7 +819,71 @@ export function registerRegionsRoutes (router: RegionsRouter, app: ServerAPI, ge
     } catch (error) {
       storageFailure(res, error); return
     }
-    res.status(200).json(snapshot)
+    res.status(200).json(snapshot.state === 'diskPressure'
+      ? { ...snapshot, state: 'capped', stopReason: snapshot.state }
+      : snapshot)
+  })
+
+  const archiveRequest = async (address: string, operation: 'export' | 'import', data: unknown): Promise<Response> =>
+    await rawFetch(`http://${address}/archive/${operation}`, {
+      ...warmInit(data),
+      signal: AbortSignal.any([lifecycleController.signal, AbortSignal.timeout(600_000)])
+    })
+
+  router.post('/api/regions/:id/export', async (req, res) => {
+    const address = withAddress(res); if (address === null) return
+    const region = listRegions(dataDir).find((row) => row.id === req.params.id)
+    if (region === undefined) { res.status(404).json({ error: 'no such region' }); return }
+    if (region.status !== 'ready') { res.status(409).json({ error: 'download must be complete' }); return }
+    await relay(res, archiveRequest(address, 'export', region))
+  })
+
+  router.post('/api/regions/import', async (req, res) => {
+    const address = withAddress(res); if (address === null) return
+    if (!isRecord(req.body) || typeof req.body.archive !== 'string' || !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(req.body.archive)) {
+      res.status(400).json({ error: 'expected an archive UUID' }); return
+    }
+    if (listRegions(dataDir).length >= MAX_SAVED_REGIONS) { res.status(409).json({ error: 'saved region limit reached' }); return }
+    const id = randomUUID()
+    let result: unknown
+    try {
+      const response = await archiveRequest(address, 'import', { id, archive: req.body.archive })
+      if (!response.ok) { reportContainerStatus(res, response).json({ error: 'archive unavailable, incompatible or over budget' }); return }
+      result = await readBoundedResponseJson(response)
+    } catch { unreachable(res, 502); return }
+    try {
+      const region = isRecord(result) && isRecord(result.region)
+        ? parseRegionState({ ...result.region, id, bytes: result.bytes }, new Set<string>())
+        : undefined
+      const { chartSourceById } = await loadChartSources()
+      if (region?.status !== 'ready' || !validSourceIds(region.sourceIds, false, chartSourceById) || timeDynamicSourceIds(region.sourceIds, chartSourceById).length > 0) {
+        throw new Error('invalid archive metadata')
+      }
+      addRegion(dataDir, region)
+      res.status(200).json({ region })
+    } catch (error) {
+      await fetchImpl(`http://${address}/cache/region/${id}`, { method: 'DELETE', headers: mutationHeaders() }).catch(() => {})
+      storageFailure(res, error)
+    }
+  })
+
+  router.post('/api/regions/:id/cancel', async (req, res) => {
+    const id = req.params.id
+    if (!listRegions(dataDir).some((region) => region.id === id)) {
+      res.status(404).json({ error: 'no such region' }); return
+    }
+    const address = withAddress(res); if (address === null) return
+    const job = await lookupJobByRegion(address, id)
+    if (job === 'unreachable') { unreachable(res, 502); return }
+    if (job === 'gone' || job.state !== 'running') {
+      res.status(409).json({ error: 'no active download' }); return
+    }
+    try {
+      const response = await fetchImpl(`http://${address}/warm/${encodeURIComponent(job.jobId)}/cancel`, { method: 'POST', headers: mutationHeaders() })
+      if (!response.ok) { reportContainerStatus(res, response).json({ error: 'cancel rejected' }); return }
+      trackRegionJob(id, job.jobId)
+      res.status(204).end()
+    } catch { unreachable(res, 502) }
   })
 
   router.post('/api/regions/:id/redownload', async (req, res) => {
@@ -837,7 +924,7 @@ export function registerRegionsRoutes (router: RegionsRouter, app: ServerAPI, ge
       if (!validWarmJobId(body.jobId)) {
         trackRegionJob(id)
         try {
-          persistRegionUpdate(dataDir, id, { status: 'downloading' })
+          persistRegionUpdate(dataDir, id, { status: 'downloading', lastAttemptAt: nowUnixSecs() })
         } catch (error) {
           storageFailure(res, error); return
         }
@@ -847,7 +934,7 @@ export function registerRegionsRoutes (router: RegionsRouter, app: ServerAPI, ge
       regionJobs.set(id, jobId)
       trackedRegions.add(id)
       try {
-        persistRegionUpdate(dataDir, id, { status: 'downloading' })
+        persistRegionUpdate(dataDir, id, { status: 'downloading', lastAttemptAt: nowUnixSecs() })
       } catch (error) {
         ensureReconciliationLoop()
         storageFailure(res, error); return
@@ -857,7 +944,7 @@ export function registerRegionsRoutes (router: RegionsRouter, app: ServerAPI, ge
     } catch {
       trackRegionJob(id)
       try {
-        persistRegionUpdate(dataDir, id, { status: 'downloading' })
+        persistRegionUpdate(dataDir, id, { status: 'downloading', lastAttemptAt: nowUnixSecs() })
       } catch (error) {
         storageFailure(res, error); return
       }

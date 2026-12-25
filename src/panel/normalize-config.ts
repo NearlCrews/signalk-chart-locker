@@ -115,6 +115,7 @@ export function normalizeConfig (configuration: unknown): ChartLockerConfig {
     },
     advanced: {
       ...advanced,
+      ...(advanced?.lowData === undefined ? {} : { lowData: readBoolean(advanced, 'lowData', false) }),
       geocodingEnabled: readBoolean(advanced, 'geocodingEnabled', true),
       imageTag: migrateLegacyTilecacheTag(readString(advanced, 'imageTag')) ?? '',
       cacheVolumeSource: readString(advanced, 'cacheVolumeSource')

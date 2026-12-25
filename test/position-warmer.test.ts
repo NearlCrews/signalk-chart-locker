@@ -6,7 +6,7 @@ import { DEFAULT_REGIONS_STORE } from '../src/runtime/regions-store.js'
 import type { RegionsStore, SavedRegion } from '../src/runtime/regions-store.js'
 
 function region (bbox: LngLatBbox): SavedRegion {
-  return { id: 'r1', name: 'Test', bbox, sourceIds: [], minzoom: 6, maxzoom: 12, createdAt: 0, lastDownloadedAt: null, bytes: 0, status: 'ready' }
+  return { id: 'r1', name: 'Test', bbox, sourceIds: ['seamark'], minzoom: 6, maxzoom: 12, createdAt: 0, lastDownloadedAt: null, bytes: 0, status: 'ready' }
 }
 
 function store (over: Partial<typeof DEFAULT_REGIONS_STORE.positionWarm> = {}): RegionsStore {

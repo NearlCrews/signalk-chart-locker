@@ -43,6 +43,7 @@ import {
   TableHeaderCell,
   TableScrollRegion
 } from 'signalk-nearlcrews-ui/composites'
+import { OfflineControls } from './components/OfflineControls.js'
 import StatusBar from './components/StatusBar.js'
 import RangeField from './components/RangeField.js'
 import { PANEL_AGE_TICK_MS } from './age-tick.js'
@@ -472,7 +473,7 @@ function PanelBody ({ configuration, save }: Props): React.ReactElement {
     cacheGuidanceUnavailable: cacheInfoError === null
       ? null
       : `Filesystem-specific cache guidance is unavailable: ${cacheInfoError}. The static cache limits remain available.`,
-    capExceedsFreeSpace: freeGiB !== null && pending.tileCache.cacheCapGiB > freeGiB
+    capExceedsFreeSpace: freeGiB !== null && pending.tileCache.cacheCapGiB > freeGiB + (stats?.bytes ?? 0) / 1024 ** 3
       ? 'Cache cap exceeds free space. Reduce it, or move the cache to an external drive under Advanced.'
       : null,
     invalidCharts: invalidChartCount === 0
@@ -657,14 +658,15 @@ function PanelBody ({ configuration, save }: Props): React.ReactElement {
                             </thead>
                             <tbody>
                               {stats.bySource.map((source) => {
-                                const slow = stats.upstream[source.source]?.slow === true
+                                const health = stats.upstream[source.source]
+                                const slow = health?.slow === true
                                 const { value, unit } = splitBytes(source.bytes)
                                 return (
                                   <tr key={source.source}>
                                     <TableCell><Code>{source.source}</Code></TableCell>
                                     <TableCell numeric><UnitText wrap='nowrap' value={value} unit={unit ?? ''} /></TableCell>
                                     <TableCell numeric>{source.rows.toLocaleString()}</TableCell>
-                                    <TableCell><Badge tone={slow ? 'warning' : 'neutral'}>{slow ? 'Slow' : 'Normal'}</Badge></TableCell>
+                                    <TableCell><Badge tone={slow || health?.online === false ? 'warning' : 'neutral'}>{health?.online === false ? 'Offline' : slow ? 'Slow' : health?.online === true ? 'Online' : 'Unknown'}</Badge> {health?.failures !== undefined && formatCount(health.failures, 'failure')}</TableCell>
                                   </tr>
                                 )
                               })}
@@ -797,6 +799,7 @@ function PanelBody ({ configuration, save }: Props): React.ReactElement {
         * and a save blocked by a field hidden behind a closed section needs a marker on the section
         * itself as well as the field's name in the save bar.
         */}
+      <OfflineControls />
       <CollapsibleSection
         title='Advanced'
         open={advancedOpen}
@@ -807,6 +810,12 @@ function PanelBody ({ configuration, save }: Props): React.ReactElement {
       >
         <Stack gap={3}>
           <Text as='p' tone='muted' size='sm'>Settings most installs never change.</Text>
+          <Checkbox
+            checked={draft.advanced.lowData === true}
+            label='Low-data mode'
+            description='Use the provider’s cache lifetime for static tiles. Weather and other live overlays keep their shorter limits.'
+            onChange={(event) => dispatch({ type: 'setLowData', enabled: event.currentTarget.checked })}
+          />
           <Checkbox
             checked={draft.advanced.geocodingEnabled}
             description={

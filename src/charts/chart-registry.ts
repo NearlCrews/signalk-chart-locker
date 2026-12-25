@@ -11,7 +11,7 @@ import { PLUGIN_MOUNT_PATH } from '../shared/plugin-id.js'
 
 const SERVE_BASE = `${PLUGIN_MOUNT_PATH}/pmtiles`
 export const DEFAULT_SCALE = 250000
-const V1_CHARTS = '/signalk/v1/api/resources/charts'
+const V1_CHARTS = '/resources/charts'
 
 export function serveUrl (fileName: string): string {
   return `${SERVE_BASE}/${encodeURIComponent(fileName)}`
@@ -145,14 +145,7 @@ export interface ChartRouteApp {
   registerResourceProvider (provider: ResourceProvider): void
 }
 
-interface ProviderHolder {
-  registry: ChartRegistry
-  isActive: () => boolean
-}
-
-// The v1 routes are mounted once per app, because Express has no way to remove them. A mutable holder
-// lets a recreated plugin factory rebind the permanent routes to its new live registry.
-const registeredApps = new WeakMap<object, ProviderHolder>()
+const registeredRouters = new WeakSet<object>()
 
 /** The value at a dotted property path of a chart, or undefined when any step is not its own property. */
 function propertyValue (resource: ChartResource, property: string): unknown {
@@ -166,13 +159,8 @@ function propertyValue (resource: ChartResource, property: string): unknown {
  * Call this on every start. The server drops a plugin's resource providers whenever it stops the
  * plugin, which includes the restart after a settings change, so a provider registered only once
  * leaves the v2 API without charts until the server restarts.
- *
- * `isActive` says whether this provider is serving. The v1 routes sit on the server's own router
- * beside signalk-pmtiles-plugin's handlers for the same paths, and Express runs them in registration
- * order, so an inactive provider passes the request on rather than answering for charts it does not
- * hold. The v2 resources API merges providers itself and needs no such deferral.
  */
-export function registerChartProvider (app: ChartRouteApp, registry: ChartRegistry, isActive: () => boolean = () => true): void {
+export function registerChartProvider (app: Pick<ChartRouteApp, 'registerResourceProvider'>, registry: ChartRegistry): void {
   app.registerResourceProvider({
     type: 'charts',
     methods: {
@@ -194,33 +182,28 @@ export function registerChartProvider (app: ChartRouteApp, registry: ChartRegist
       deleteResource: (_id: string) => Promise.reject(new Error(`Not implemented: cannot delete ${_id}`))
     }
   })
+}
 
-  // Reached only once the server has accepted the provider, so a thrown registration stays retryable.
-  const existing = registeredApps.get(app)
-  if (existing !== undefined) {
-    existing.registry = registry
-    existing.isActive = isActive
-    return
-  }
-  const holder: ProviderHolder = { registry, isActive }
-  registeredApps.set(app, holder)
-
-  app.get(`${V1_CHARTS}/:identifier`, (req, res, next) => {
-    if (!holder.isActive()) {
+/** The server mounts this router at the v1 API root and retains it across restarts. */
+export function registerChartRoutes (router: Pick<ChartRouteApp, 'get'>, registry: ChartRegistry, isActive: () => boolean): void {
+  if (registeredRouters.has(router)) return
+  registeredRouters.add(router)
+  router.get(`${V1_CHARTS}/:identifier`, (req, res, next) => {
+    if (!isActive()) {
       next()
       return
     }
-    const resource = holder.registry.get(req.params.identifier)
+    const resource = registry.get(req.params.identifier)
     if (resource) res.json(resource)
-    else res.status(404).send('Not found')
+    else next()
   })
-  app.get(V1_CHARTS, (_req, res, next) => {
-    if (!holder.isActive()) {
+  router.get(V1_CHARTS, (_req, res, next) => {
+    if (!isActive()) {
       next()
       return
     }
     const out: Record<string, ChartResource> = {}
-    for (const resource of holder.registry.list()) out[resource.identifier] = resource
+    for (const resource of registry.list()) out[resource.identifier] = resource
     res.json(out)
   })
 }

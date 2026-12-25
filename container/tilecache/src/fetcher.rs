@@ -14,6 +14,7 @@ use std::time::Duration;
 
 /// A fetched upstream body and its metadata, bundled so the store path takes few arguments.
 pub(crate) struct Fetched {
+    pub(crate) max_age: Option<i64>,
     pub(crate) content_type: String,
     pub(crate) validator: Option<String>,
     pub(crate) body: Bytes,
@@ -77,8 +78,10 @@ pub(crate) fn acceptable_content_type(ct: &str) -> bool {
 
 /// True for a cached 200 whose payload is safe to serve from the plugin origin. A legacy row of an
 /// active media type such as SVG fails this and is treated as a miss.
-fn is_safe_cached_200(tile: &CachedTile) -> bool {
-    tile.status == 200 && acceptable_content_type(&tile.content_type)
+pub(crate) fn is_safe_cached_200(tile: &CachedTile) -> bool {
+    tile.status == 200
+        && tile.blob.as_ref().is_some_and(|b| !b.is_empty())
+        && acceptable_content_type(&tile.content_type)
 }
 
 /// At most one last_access write per tile per hour, so a pan does not turn every warm-tile read into a
@@ -193,21 +196,56 @@ pub(crate) fn etag_matches(header_value: &str, current: &str) -> bool {
         .any(|candidate| candidate == "*" || opaque(candidate) == opaque(current))
 }
 
-/// Fetch the upstream at the source's adaptive timeout, returning (status, fetched) or a `FetchError`.
-/// The per-source `UpstreamHealth` schedule sets the timeout: a timed-out fetch escalates the source and
-/// is retried exactly once at the (now higher) timeout, so a source that swings from responsive to slow
-/// still fills the cache on the second attempt; a transport error (a refused connection is offline) is
-/// returned without a retry, because retrying only delays serving stale. A response whose body reads
-/// fully, of any status including a fast 404, records success and can recover the source, recorded after
-/// the read so a header-fast but body-stalled upstream is not credited responsive. SSRF is enforced by
-/// guarded_get (the literal-IP guard plus the client's guarded DNS resolver), and the body is read under
-/// a streaming size cap, so a decompression or chunked bomb cannot be read unbounded into memory.
+fn max_age(headers: &reqwest::header::HeaderMap) -> Option<i64> {
+    let mut age = None;
+    for field in headers.get_all(reqwest::header::CACHE_CONTROL) {
+        for directive in field.to_str().ok()?.split(',').map(str::trim) {
+            if directive.eq_ignore_ascii_case("no-cache")
+                || directive.eq_ignore_ascii_case("no-store")
+            {
+                return Some(0);
+            }
+            if let Some((_, value)) = directive
+                .split_once('=')
+                .filter(|(name, _)| name.trim().eq_ignore_ascii_case("max-age"))
+            {
+                age = Some(
+                    value
+                        .trim()
+                        .trim_matches('"')
+                        .parse::<i64>()
+                        .ok()?
+                        .clamp(0, 365 * 86400),
+                );
+            }
+        }
+    }
+    let elapsed = headers
+        .get("age")
+        .and_then(|v| v.to_str().ok()?.parse::<u32>().ok())
+        .unwrap_or_default();
+    age.map(|a| (a - i64::from(elapsed)).max(0))
+}
+
+pub(crate) fn freshness(state: &AppState, tile: &CachedTile, default: i64, volatile: bool) -> i64 {
+    if !volatile && state.low_data.load(Ordering::Acquire) {
+        tile.max_age.unwrap_or(default)
+    } else {
+        default
+    }
+}
+
+/// Retry a timeout once at the escalated timeout. Transport, body, throttle and server
+/// failures open the source breaker so remaining requests can use their cached bytes.
 pub(crate) async fn fetch_upstream(
     state: &AppState,
     source_id: &str,
     url: &str,
     if_none_match: Option<&str>,
 ) -> Result<(u16, Fetched), FetchError> {
+    if state.upstream_health.blocked(source_id, now_secs()) {
+        return Err(FetchError::Transport);
+    }
     let mut retried = false;
     loop {
         let timeout = Duration::from_millis(state.upstream_health.timeout_ms(source_id));
@@ -234,13 +272,24 @@ pub(crate) async fn fetch_upstream(
                 // A body-read failure (including a mid-body stall on a degraded upstream) maps to
                 // Transport. For a slow WMS the stall is before headers, so classifying the rare mid-body
                 // failure as Transport rather than Timeout is acceptable and never negative-caches.
-                let body = state.read_capped(resp).await.ok_or(FetchError::Transport)?;
-                // Record success only after the body reads fully, so a header-fast but body-stalled
-                // upstream is not credited responsive and cannot keep the source marked healthy.
-                state.upstream_health.record_success(source_id, now_secs());
+                let max_age = max_age(resp.headers());
+                let Some(body) = state.read_capped(resp).await else {
+                    state.upstream_health.record_failure(source_id, now_secs());
+                    return Err(FetchError::Transport);
+                };
+                if matches!(status, 200 | 204 | 304 | 404)
+                    && (status != 200
+                        || (!body.is_empty()
+                            && !content_type.to_ascii_lowercase().starts_with("text/html")))
+                {
+                    state.upstream_health.record_success(source_id, now_secs());
+                } else {
+                    state.upstream_health.record_failure(source_id, now_secs());
+                }
                 return Ok((
                     status,
                     Fetched {
+                        max_age,
                         content_type,
                         validator,
                         body,
@@ -254,7 +303,10 @@ pub(crate) async fn fetch_upstream(
                 }
                 retried = true;
             }
-            Err(FetchError::Transport) => return Err(FetchError::Transport),
+            Err(FetchError::Transport) => {
+                state.upstream_health.record_failure(source_id, now_secs());
+                return Err(FetchError::Transport);
+            }
         }
     }
 }
@@ -270,7 +322,8 @@ async fn store_200(
     fetched: Fetched,
     if_none_match: Option<&str>,
 ) -> FetchOutcome {
-    if fetched.body.len() > state.knobs.max_blob_bytes
+    if fetched.body.is_empty()
+        || fetched.body.len() > state.knobs.max_blob_bytes
         || !acceptable_content_type(&fetched.content_type)
     {
         return FetchOutcome::Unavailable;
@@ -280,6 +333,7 @@ async fn store_200(
     let tile = CachedTile {
         content_type: fetched.content_type.clone(),
         strong_etag: etag.clone(),
+        max_age: fetched.max_age,
         upstream_validator: fetched.validator,
         status: 200,
         fetched_at: now,
@@ -391,43 +445,66 @@ pub async fn get_tile(
                     "event=unsafe_cached_tile_ignored source={source_id} z={z} x={x} y={y} content_type={}",
                     tile.content_type
                 );
-            } else if now - tile.fetched_at < fresh_secs {
-                // Throttle the LRU write so a pan does not write to the microSD on every warm-tile
-                // read, and run it detached on the blocking pool so the best-effort last_access bump
-                // never delays the cache hit or blocks the reactor on a SQLite write.
-                if now - tile.last_access >= TOUCH_THROTTLE_SECS {
-                    if let Some(permit) = state.try_touch_permit() {
-                        let cache = state.cache.clone();
-                        let source_owned = source_id.to_string();
-                        tokio::task::spawn_blocking(move || {
-                            let _permit = permit;
-                            log_cache_err(
-                                &cache,
-                                "cache_touch_failed",
-                                cache.touch(TileKey::new(&source_owned, z, x, y), now),
-                            );
-                        });
+            } else {
+                let fresh = now - tile.fetched_at
+                    < freshness(state, &tile, fresh_secs, max_age_seconds.is_some());
+                let eligible = fresh
+                    || now - tile.fetched_at < max_stale_secs
+                    || (max_age_seconds.is_none()
+                        && state.cache_is_pinned(source_id, z, x, y).await);
+                if eligible {
+                    // Throttle the LRU write so a pan does not write to the microSD on every warm-tile
+                    // read, and run it detached on the blocking pool so the best-effort last_access bump
+                    // never delays the cache hit or blocks the reactor on a SQLite write.
+                    if now - tile.last_access >= TOUCH_THROTTLE_SECS {
+                        if let Some(permit) = state.try_touch_permit() {
+                            let cache = state.cache.clone();
+                            let source_owned = source_id.to_string();
+                            tokio::task::spawn_blocking(move || {
+                                let _permit = permit;
+                                log_cache_err(
+                                    &cache,
+                                    "cache_touch_failed",
+                                    cache.touch(TileKey::new(&source_owned, z, x, y), now),
+                                );
+                            });
+                        }
                     }
+                    if fresh {
+                        break 'serve respond_cached(&tile, if_none_match.as_deref(), false);
+                    }
+                    if state.upstream_health.blocked(source_id, now) {
+                        break 'serve respond_cached(&tile, if_none_match.as_deref(), true);
+                    }
+                    if state.upstream_health.is_slow(source_id) {
+                        // Stale-while-revalidate for a slow source: serve the stale tile now and revalidate
+                        // in the background, so a pan does not block on a multi-second revalidation. Spawn at
+                        // most one fill per hot key: a failed revalidation stores nothing, so without the
+                        // guard each queued stale read refetches at the escalated timeout while holding an
+                        // egress permit, and the tasks pile up. The tiny race where a second read spawns
+                        // before the first fill registers the key is bounded, because the tasks serialize on
+                        // the single-flight lock. The detached task outlives this handler, so a client
+                        // disconnect cannot cancel it.
+                        let key = inflight_key(source_id, z, x, y);
+                        if !state.inflight_contains(&key).await {
+                            let _ =
+                                spawn_fill(state, source_id, z, x, y, url, if_none_match.clone());
+                        }
+                        // A matching validator answers 304 with the stale etag rather than shipping the
+                        // stale body.
+                        break 'serve respond_cached(&tile, if_none_match.as_deref(), true);
+                    }
+                    let result =
+                        fill_and_await(state, source_id, z, x, y, url, if_none_match.clone()).await;
+                    break 'serve if matches!(result, FetchOutcome::Unavailable)
+                        && (max_age_seconds.is_none()
+                            || now_secs() - tile.fetched_at < max_stale_secs)
+                    {
+                        respond_cached(&tile, if_none_match.as_deref(), true)
+                    } else {
+                        result
+                    };
                 }
-                break 'serve respond_cached(&tile, if_none_match.as_deref(), false);
-            } else if state.upstream_health.is_slow(source_id)
-                && now - tile.fetched_at < max_stale_secs
-            {
-                // Stale-while-revalidate for a slow source: serve the stale tile now and revalidate
-                // in the background, so a pan does not block on a multi-second revalidation. Spawn at
-                // most one fill per hot key: a failed revalidation stores nothing, so without the
-                // guard each queued stale read refetches at the escalated timeout while holding an
-                // egress permit, and the tasks pile up. The tiny race where a second read spawns
-                // before the first fill registers the key is bounded, because the tasks serialize on
-                // the single-flight lock. The detached task outlives this handler, so a client
-                // disconnect cannot cancel it.
-                let key = inflight_key(source_id, z, x, y);
-                if !state.inflight_contains(&key).await {
-                    let _ = spawn_fill(state, source_id, z, x, y, url, if_none_match.clone());
-                }
-                // A matching validator answers 304 with the stale etag rather than shipping the
-                // stale body.
-                break 'serve respond_cached(&tile, if_none_match.as_deref(), true);
             }
             // A stale tile on a source that is not slow (or one past the stale bound) falls through
             // to an awaited fill, so the revalidation and its 304 or 200 outcome are observed inline.
@@ -580,7 +657,9 @@ async fn fill(
     let windows = state.tile_windows_for(&source_id).await;
     let existing = state.cache_get(&source_id, z, x, y).await.ok().flatten();
     if let Some(tile) = &existing {
-        if is_safe_cached_200(tile) && now - tile.fetched_at < windows.fresh_secs {
+        if is_safe_cached_200(tile)
+            && now - tile.fetched_at < freshness(&state, tile, windows.fresh_secs, windows.volatile)
+        {
             state.inflight_finish(&key, &lock).await;
             return respond_cached(tile, if_none_match.as_deref(), false);
         }
@@ -594,9 +673,10 @@ async fn fill(
     let outcome = if let Some(tile) = existing.filter(is_safe_cached_200) {
         // A stale 200: revalidate with the stored validator, else serve stale within the max-stale bound.
         match fetch_upstream(&state, &source_id, &url, tile.upstream_validator.as_deref()).await {
-            Ok((304, _)) => {
+            Ok((304, response)) => {
                 let refreshed_at = now_secs();
                 let mut refreshed = tile.clone();
+                refreshed.max_age = response.max_age.or(tile.max_age);
                 refreshed.fetched_at = refreshed_at;
                 refreshed.last_access = refreshed_at;
                 // Answer with the refreshed copy: the upstream just confirmed these bytes, so their
@@ -704,6 +784,16 @@ mod tests {
     use std::sync::Arc;
     use tempfile::NamedTempFile;
     use tokio::net::TcpListener;
+
+    #[test]
+    fn low_data_ttl_accounts_for_proxy_age_and_no_cache() {
+        let mut headers = reqwest::header::HeaderMap::new();
+        headers.insert("cache-control", "public, max-age=172800".parse().unwrap());
+        headers.insert("age", "3600".parse().unwrap());
+        assert_eq!(max_age(&headers), Some(169200));
+        headers.append("cache-control", "no-cache".parse().unwrap());
+        assert_eq!(max_age(&headers), Some(0));
+    }
 
     #[test]
     fn strong_etag_is_a_quoted_64_char_lowercase_hex_digest() {
@@ -847,6 +937,7 @@ mod tests {
                 &CachedTile {
                     content_type: "image/png".into(),
                     strong_etag: "e".into(),
+                    max_age: None,
                     upstream_validator: None,
                     status: 200,
                     fetched_at: now,
@@ -964,6 +1055,7 @@ mod tests {
                 &CachedTile {
                     content_type: "image/svg+xml".into(),
                     strong_etag: strong_etag(svg),
+                    max_age: None,
                     upstream_validator: None,
                     status: 200,
                     fetched_at: now,
@@ -1009,6 +1101,7 @@ mod tests {
                 &CachedTile {
                     content_type: "image/svg+xml".into(),
                     strong_etag: strong_etag(svg),
+                    max_age: None,
                     upstream_validator: None,
                     status: 200,
                     fetched_at: now,
@@ -1035,6 +1128,7 @@ mod tests {
                 &CachedTile {
                     content_type: "image/png".into(),
                     strong_etag: "\"e\"".into(),
+                    max_age: None,
                     upstream_validator: None,
                     status: 200,
                     fetched_at: stored_at,
@@ -1271,7 +1365,12 @@ mod tests {
             400,
             "two timeouts escalate the source to base << 2"
         );
-        // The next request answers instantly and caches; the escalation stays sticky within the window.
+        assert!(st.upstream_health.blocked("s", now_secs()));
+        assert!(matches!(
+            get_tile(&st, "s", 1, 0, 0, None).await.outcome,
+            FetchOutcome::Unavailable
+        ));
+        st.upstream_health.record_success("s", now_secs());
         assert!(matches!(
             get_tile(&st, "s", 1, 0, 0, None).await.outcome,
             FetchOutcome::Hit(_)
@@ -1402,6 +1501,7 @@ mod tests {
         )
         .await;
         prime_stale_slow_tile(&st);
+        st.upstream_health.record_success("s", now_secs());
         // Both reads return the stale tile immediately; the spawn guard and the single-flight lock keep
         // the concurrent stale reads to a single in-flight upstream fetch.
         let a = get_tile(&st, "s", 1, 0, 0, None).await.outcome;

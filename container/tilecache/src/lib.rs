@@ -2,6 +2,7 @@
 //! allowlisted raster chart overlays and the vector basemap. This is the one container with internet
 //! egress.
 
+mod archive;
 pub mod cache;
 pub mod fetcher;
 pub mod geocode;

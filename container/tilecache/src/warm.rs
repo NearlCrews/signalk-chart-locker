@@ -44,6 +44,8 @@ pub enum WarmState {
     Running,
     Done,
     Cancelled,
+    #[serde(rename = "diskPressure")]
+    DiskPressure,
     Capped,
     Error,
 }
@@ -614,6 +616,7 @@ impl Drop for AssetsFlag<'_> {
 /// than told to retry; anything else is an error.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum AssetStop {
+    DiskPressure,
     Capped,
     Failed,
 }
@@ -626,6 +629,7 @@ async fn flush_pinned(
     region: &str,
     budget: i64,
 ) -> Result<(), AssetStop> {
+    let _config = st.config_update.lock().await;
     let now = now_secs();
     let cap = st.live_cap_bytes.load(Ordering::Relaxed);
     // A capped outcome (the assets did not all fit under the budget) stops the stage, and the staged
@@ -646,7 +650,11 @@ async fn flush_pinned(
                 "event=basemap_assets_capped stored={} requested={rows_len}",
                 outcome.stored
             );
-            Err(AssetStop::Capped)
+            Err(if outcome.disk_pressure {
+                AssetStop::DiskPressure
+            } else {
+                AssetStop::Capped
+            })
         }
         Ok(Err(error)) => {
             st.cache.record_operation_error(
@@ -710,14 +718,14 @@ async fn warm_one_asset(
     }
     // Skip-but-pin a fresh cached asset under one lock, on the blocking pool so the warm's SQLite does not
     // stall the reactor.
-    let cached_asset_is_safe = match st.cache_get(cache_source, 0, x, 0).await {
-        Ok(Some(tile)) if tile.status == 200 => crate::style::valid_style_asset(
+    let existing = st.cache_get(cache_source, 0, x, 0).await.ok().flatten();
+    let cached_asset_is_safe = match existing.as_ref() {
+        Some(tile) if tile.status == 200 => crate::style::valid_style_asset(
             kind,
             &tile.content_type,
             tile.blob.as_deref().unwrap_or_default(),
         ),
-        Ok(_) => true,
-        Err(_) => false,
+        _ => true,
     };
     if cached_asset_is_safe {
         let key = TileKey::new(cache_source, 0, x, 0);
@@ -734,7 +742,11 @@ async fn warm_one_asset(
     // A missing asset (404 or 204) is not pinned: a pinned negative is never evicted, so it would
     // permanently mask a glyph range or sprite variant the upstream later begins serving. Leaving it
     // uncached lets the next basemap warm and the live route refetch it, so only a 200 is stored.
-    let fetch = crate::fetcher::fetch_upstream(st, style_source, url, None);
+    let validator = existing
+        .as_ref()
+        .filter(|_| cached_asset_is_safe)
+        .and_then(|t| t.upstream_validator.as_deref());
+    let fetch = crate::fetcher::fetch_upstream(st, style_source, url, validator);
     tokio::pin!(fetch);
     let fetched = loop {
         tokio::select! {
@@ -748,6 +760,18 @@ async fn warm_one_asset(
     };
     match fetched {
         None => Err(AssetStop::Failed),
+        Some(Ok((304, response))) if validator.is_some() => {
+            let mut tile = existing.clone().ok_or(AssetStop::Failed)?;
+            tile.fetched_at = now_secs();
+            tile.max_age = response.max_age.or(tile.max_age);
+            Ok(Some(WarmRow {
+                source: cache_source.to_string(),
+                z: 0,
+                x,
+                y: 0,
+                tile,
+            }))
+        }
         Some(Ok((200, f))) => {
             if !crate::style::valid_style_asset(kind, &f.content_type, &f.body) {
                 eprintln!(
@@ -764,6 +788,7 @@ async fn warm_one_asset(
                 tile: CachedTile {
                     content_type: f.content_type,
                     strong_etag: crate::fetcher::strong_etag(&f.body),
+                    max_age: f.max_age,
                     upstream_validator: f.validator,
                     status: 200,
                     fetched_at,
@@ -775,7 +800,7 @@ async fn warm_one_asset(
         }
         // A 404 or 204 is an expected sparse-coverage miss (left uncached above); anything else is a
         // fetch failure worth a log line, matching the other warm fetch paths in this file.
-        Some(Ok((404, _))) | Some(Ok((204, _))) => Ok(None),
+        Some(Ok((404 | 204, _))) if existing.as_ref().is_none_or(|t| t.status != 200) => Ok(None),
         Some(Ok((status, _))) => {
             eprintln!(
                 "event=warm_asset_rejected source={cache_source} x={x} reason=upstream_status status={status}"
@@ -789,19 +814,21 @@ async fn warm_one_asset(
     }
 }
 
-// Warm the glyphs and the sprite of every selected style, cache-first per key, pinned under
-// __basemap_assets__. Single-flight via the AppState flag (reset on every exit by the RAII guard).
-// Each asset is skipped when already fresh-pinned, so this is idempotent and recovers a partial set.
-// It never touches the region job's counters and bounds its fan-out through the warm semaphore.
-//
-// Every style stages into ONE staging region and is promoted in one replacement, because the target
-// is a single global region whose membership a promotion replaces wholesale: staging each style
-// separately would leave the last one promoted holding the whole region and unpin the others' glyphs.
-// The asset cache keys already carry the style source id, so two styles never collide.
+// Regions own independent memberships. All selected styles stage together for one promotion.
+// Style-specific keys still let overlapping regions share the stored bytes.
+pub(crate) fn asset_owner(id: Option<&str>) -> String {
+    format!(
+        "{}:{}",
+        crate::state::BASEMAP_ASSETS_REGION_ID,
+        id.unwrap_or("initial")
+    )
+}
+
 async fn stage_basemap_assets(
     st: &AppState,
     style_sources: &[String],
     job_id: &str,
+    owner: Option<&str>,
     cancel: Arc<AtomicBool>,
 ) -> Result<String, AssetStop> {
     loop {
@@ -822,15 +849,16 @@ async fn stage_basemap_assets(
         return Err(AssetStop::Failed);
     }
 
-    let target_region = crate::state::BASEMAP_ASSETS_REGION_ID;
+    let target_region = asset_owner(owner);
     let region = format!("{}assets-{job_id}", crate::cache::STAGING_REGION_PREFIX);
     let replacement_credit = {
         let cache = st.cache.clone();
-        tokio::task::spawn_blocking(move || cache.region_bytes(target_region).unwrap_or(0))
+        let rid = target_region.clone();
+        tokio::task::spawn_blocking(move || cache.region_bytes(&rid).unwrap_or(0))
             .await
             .unwrap_or(0)
     };
-    let budget = replacement_budget(st, Some(target_region), replacement_credit);
+    let budget = replacement_budget(st, Some(&target_region), replacement_credit);
 
     // Build the full asset job list: each glyph range per fontstack, plus the sprite variants. The
     // allowed hosts travel with the job because each style carries its own list.
@@ -1004,6 +1032,7 @@ async fn pin_fresh_for_warm(
     category_budget: i64,
     operation: &str,
 ) -> Option<FreshPinOutcome> {
+    let _config = st.config_update.lock().await;
     let TileKey { source, z, x, y } = key;
     let source = source.to_string();
     let region = region.map(str::to_string);
@@ -1071,7 +1100,16 @@ async fn warm_one(
             return Fetched::Error;
         }
     };
-    let fetch = fetch_upstream(st, &warm_source.health_id, &url, None);
+    let existing = st
+        .cache_get(&source.id, z, x, y)
+        .await
+        .ok()
+        .flatten()
+        .filter(crate::fetcher::is_safe_cached_200);
+    let validator = existing
+        .as_ref()
+        .and_then(|t| t.upstream_validator.as_deref());
+    let fetch = fetch_upstream(st, &warm_source.health_id, &url, validator);
     tokio::pin!(fetch);
     let fetched = loop {
         tokio::select! {
@@ -1085,8 +1123,25 @@ async fn warm_one(
     };
     let result = match fetched {
         None => Fetched::Cancelled,
+        Some(Ok((304, response))) if validator.is_some() => {
+            let mut tile = existing
+                .clone()
+                .expect("a validator requires a cached tile");
+            tile.fetched_at = now_secs();
+            tile.max_age = response.max_age.or(tile.max_age);
+            Fetched::Tile(WarmRow {
+                source: source.id.clone(),
+                z,
+                x,
+                y,
+                tile,
+            })
+        }
         Some(Ok((200, f))) => {
-            if f.body.len() > st.knobs.max_blob_bytes || !acceptable_content_type(&f.content_type) {
+            if f.body.is_empty()
+                || f.body.len() > st.knobs.max_blob_bytes
+                || !acceptable_content_type(&f.content_type)
+            {
                 Fetched::Error
             } else {
                 let fetched_at = now_secs();
@@ -1098,6 +1153,7 @@ async fn warm_one(
                     tile: CachedTile {
                         content_type: f.content_type,
                         strong_etag: strong_etag(&f.body),
+                        max_age: f.max_age,
                         upstream_validator: f.validator,
                         status: 200,
                         fetched_at,
@@ -1111,7 +1167,7 @@ async fn warm_one(
         // Carry the upstream status through, as the live miss path does. A source with sparse
         // coverage that answers 204 must read back as 204 whether the row was warmed or fetched
         // live, or the same empty tile serves two different statuses to the browser.
-        Some(Ok((status @ (404 | 204), _))) => {
+        Some(Ok((status @ (404 | 204), _))) if existing.is_none() => {
             let fetched_at = now_secs();
             Fetched::Negative(WarmRow {
                 source: source.id.clone(),
@@ -1318,11 +1374,7 @@ async fn run(st: AppState, job: Arc<tokio::sync::Mutex<WarmJob>>, spec: RunSpec)
             }
         }
     }
-    if final_state == WarmState::Done && job.lock().await.errors > 0 {
-        final_state = WarmState::Error;
-    }
-    // Flush the tail.
-    if final_state == WarmState::Done && !batch.is_empty() {
+    if matches!(final_state, WarmState::Done | WarmState::Cancelled) && !batch.is_empty() {
         flush(
             &st,
             &job,
@@ -1357,9 +1409,18 @@ async fn run(st: AppState, job: Arc<tokio::sync::Mutex<WarmJob>>, spec: RunSpec)
         final_state = WarmState::Error;
     }
     if final_state == WarmState::Done && !style_source_ids.is_empty() {
-        match stage_basemap_assets(&st, &style_source_ids, &job_id, cancel.clone()).await {
+        match stage_basemap_assets(
+            &st,
+            &style_source_ids,
+            &job_id,
+            region_id.as_deref(),
+            cancel.clone(),
+        )
+        .await
+        {
             Ok(staging) => asset_staging = Some(staging),
             Err(_) if cancel.load(Ordering::Acquire) => final_state = WarmState::Cancelled,
+            Err(AssetStop::DiskPressure) => final_state = WarmState::DiskPressure,
             Err(AssetStop::Capped) => final_state = WarmState::Capped,
             Err(AssetStop::Failed) => {
                 job.lock().await.errors += 1;
@@ -1369,10 +1430,15 @@ async fn run(st: AppState, job: Arc<tokio::sync::Mutex<WarmJob>>, spec: RunSpec)
     }
     let mut replacements = Vec::new();
     if let (Some(staging), Some(target)) = (staging_region_id.clone(), region_id.clone()) {
-        replacements.push((staging, target));
+        replacements.push((staging, target.clone()));
+        // Replace the previous checkpoint with an empty set in the same commit.
+        replacements.push((
+            format!("{}empty-{job_id}", crate::cache::STAGING_REGION_PREFIX),
+            format!("resume:{target}"),
+        ));
     }
     if let Some(staging) = asset_staging.clone() {
-        replacements.push((staging, crate::state::BASEMAP_ASSETS_REGION_ID.to_string()));
+        replacements.push((staging, asset_owner(region_id.as_deref())));
     }
     if final_state == WarmState::Done
         && st.config_generation.load(Ordering::Acquire) != config_generation
@@ -1432,7 +1498,33 @@ async fn run(st: AppState, job: Arc<tokio::sync::Mutex<WarmJob>>, spec: RunSpec)
     }
     drop(promotion_config_guard);
     if final_state != WarmState::Done {
-        for (staging, _) in replacements {
+        let _config = st.config_update.lock().await;
+        for (staging, target) in replacements {
+            // Retain completed batches for a retry without replacing the last complete region.
+            if matches!(final_state, WarmState::Error | WarmState::Cancelled)
+                && region_id.as_deref() == Some(&target)
+                && target != crate::state::POSITION_WARM_REGION_ID
+                && st.config_generation.load(Ordering::Acquire) == config_generation
+            {
+                let cache = st.cache.clone();
+                let partial = format!("resume:{target}");
+                let cap = st.live_cap_bytes.load(Ordering::Relaxed);
+                let pos = st.live_position_warm_budget.load(Ordering::Relaxed);
+                let budget = st.live_regions_budget.load(Ordering::Relaxed) - pos;
+                let id = staging.clone();
+                if matches!(
+                    tokio::task::spawn_blocking(move || {
+                        if cache.region_bytes(&id)? == 0 {
+                            return Ok(false);
+                        }
+                        cache.promote_staged_regions(&[(id, partial)], budget, pos, cap)
+                    })
+                    .await,
+                    Ok(Ok(true))
+                ) {
+                    continue;
+                }
+            }
             let cache = st.cache.clone();
             match tokio::task::spawn_blocking(move || cache.delete_region(&staging)).await {
                 Ok(Ok(())) => {}
@@ -1513,6 +1605,7 @@ async fn flush(
     replacement_credit: i64,
     final_state: &mut WarmState,
 ) -> bool {
+    let _config = st.config_update.lock().await;
     let now = now_secs();
     // The batched pinned write and its make-room eviction scan run on the blocking pool so the warm's
     // synchronous SQLite does not stall the async reactor.
@@ -1531,7 +1624,11 @@ async fn flush(
             j.done += outcome.stored as u64;
             j.bytes += outcome.bytes_added;
             if outcome.capped {
-                *final_state = WarmState::Capped;
+                *final_state = if outcome.disk_pressure {
+                    WarmState::DiskPressure
+                } else {
+                    WarmState::Capped
+                };
                 return false;
             }
             true
@@ -1576,7 +1673,25 @@ mod tests {
         let app = Router::new()
             .route(
                 "/img/{z}/{x}/{y}",
-                get(|| async { ([(header::CONTENT_TYPE, "image/png")], vec![1u8, 2, 3, 4]) }),
+                get(|| async {
+                    (
+                        [(header::CONTENT_TYPE, "image/png"), (header::ETAG, "test")],
+                        vec![1u8, 2, 3, 4],
+                    )
+                }),
+            )
+            .route(
+                "/conditional/{z}/{x}/{y}",
+                get(|headers: axum::http::HeaderMap| async move {
+                    if headers
+                        .get(header::IF_NONE_MATCH)
+                        .is_some_and(|v| v == "test")
+                    {
+                        axum::http::StatusCode::NOT_MODIFIED
+                    } else {
+                        axum::http::StatusCode::BAD_REQUEST
+                    }
+                }),
             )
             .route(
                 "/missing/{z}/{x}/{y}",
@@ -1690,6 +1805,7 @@ mod tests {
             tile: CachedTile {
                 content_type: "image/png".into(),
                 strong_etag: String::new(),
+                max_age: None,
                 upstream_validator: None,
                 status: 200,
                 fetched_at: 0,
@@ -1964,6 +2080,7 @@ mod tests {
         let seeded = CachedTile {
             content_type: "image/png".into(),
             strong_etag: "x".into(),
+            max_age: None,
             upstream_validator: None,
             status: 200,
             fetched_at: now,
@@ -2341,6 +2458,90 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn failed_jobs_checkpoint_finished_tiles_until_resume() {
+        let addr = stub().await;
+        let db = NamedTempFile::new().unwrap();
+        let good = xyz(addr, "img");
+        let st = state(&db, dev(), good.clone()).await;
+        for path in ["error", "img"] {
+            let mut other = xyz(addr, path);
+            other.id = "other".into();
+            st.sources
+                .write()
+                .await
+                .insert(other.id.clone(), other.clone());
+            let job = start_warm(
+                &st,
+                WarmRequest {
+                    sources: vec![good.clone(), other],
+                    bbox: [-1., -1., 1., 1.],
+                    additional_bbox: None,
+                    minzoom: 0,
+                    maxzoom: 0,
+                    region_id: Some("trip".into()),
+                },
+            )
+            .await
+            .unwrap();
+            let result = wait_done(&st, &job).await;
+            st.cache.evict_to(0).unwrap();
+            if path == "error" {
+                assert_eq!(result["state"], "error");
+                assert_eq!(st.cache.region_bytes("trip").unwrap(), 0);
+                assert_eq!(st.cache.region_bytes("resume:trip").unwrap(), 4);
+                assert!(st.upstream_health.blocked("other", now_secs()));
+                st.upstream_health.record_success("other", now_secs());
+            } else {
+                assert_eq!(result["state"], "done");
+                assert_eq!(result["skipped"], 1);
+                assert_eq!(st.cache.region_bytes("trip").unwrap(), 8);
+                assert_eq!(st.cache.region_bytes("resume:trip").unwrap(), 0);
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn stale_refresh_uses_a_validator_and_preserves_bytes_on_empty_responses() {
+        let addr = stub().await;
+        let db = NamedTempFile::new().unwrap();
+        let st = state(
+            &db,
+            Knobs {
+                fresh_secs: 0,
+                ..dev()
+            },
+            xyz(addr, "img"),
+        )
+        .await;
+        for (path, expected) in [
+            ("img", "done"),
+            ("conditional", "done"),
+            ("missing", "error"),
+            ("nocontent", "error"),
+        ] {
+            let source = xyz(addr, path);
+            st.sources.write().await.insert("s".into(), source.clone());
+            let job = start_warm(
+                &st,
+                WarmRequest {
+                    sources: vec![source],
+                    bbox: [-1., -1., 1., 1.],
+                    additional_bbox: None,
+                    minzoom: 0,
+                    maxzoom: 0,
+                    region_id: Some("region".into()),
+                },
+            )
+            .await
+            .unwrap();
+            assert_eq!(wait_done(&st, &job).await["state"], expected, "{path}");
+            st.cache.evict_to(0).unwrap();
+            let tile = st.cache.get(TileKey::new("s", 0, 0, 0)).unwrap().unwrap();
+            assert_eq!(tile.blob.unwrap().as_ref(), &[1, 2, 3, 4]);
+        }
+    }
+
+    #[tokio::test]
     async fn a_failed_replacement_preserves_the_last_good_region() {
         let addr = stub().await;
         let db = NamedTempFile::new().unwrap();
@@ -2515,9 +2716,47 @@ mod tests {
         );
     }
 
-    // Both styles' glyphs and sprites must survive the promotion. The assets target is one global
-    // region whose membership a promotion replaces wholesale, so staging the two styles separately
-    // would leave the second promotion unpinning the first style's labels.
+    // Deleting one region must not unpin a different region's labels.
+    #[tokio::test]
+    async fn independent_regions_keep_independent_basemap_assets() {
+        let addr = style_stub_with_assets().await;
+        let db = NamedTempFile::new().unwrap();
+        let st = state(&db, dev(), style_source(addr)).await;
+        for name in ["basemap", "basemap-dark"] {
+            let mut source = style_source(addr);
+            source.id = name.into();
+            st.sources.write().await.insert(name.into(), source.clone());
+            let job = start_warm(
+                &st,
+                WarmRequest {
+                    sources: vec![source],
+                    bbox: [-1., -1., 1., 1.],
+                    additional_bbox: None,
+                    minzoom: 0,
+                    maxzoom: 0,
+                    region_id: Some(name.into()),
+                },
+            )
+            .await
+            .unwrap();
+            assert_eq!(wait_done(&st, &job).await["state"], "done");
+        }
+        st.cache.delete_region("basemap-dark").unwrap();
+        st.cache.evict_to(0).unwrap();
+        assert!(
+            st.cache
+                .region_bytes(&asset_owner(Some("basemap")))
+                .unwrap()
+                > 0
+        );
+        assert_eq!(
+            st.cache
+                .region_bytes(&asset_owner(Some("basemap-dark")))
+                .unwrap(),
+            0
+        );
+    }
+
     #[tokio::test]
     async fn a_two_style_warm_pins_both_styles_assets() {
         let addr = style_stub_with_assets().await;
@@ -2545,7 +2784,7 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(wait_done(&st, &job).await["state"], "done");
-        wait_assets(&st).await;
+        wait_assets(&st, "both").await;
 
         for style in ["basemap", "basemap-dark"] {
             let generation = st.style_state.read().await[style].generation;
@@ -2780,14 +3019,9 @@ mod tests {
 
     // Poll the assets region until it holds bytes. This also keeps the helper robust if completion
     // bookkeeping changes independently of the asset transaction.
-    async fn wait_assets(st: &AppState) {
+    async fn wait_assets(st: &AppState, id: &str) {
         for _ in 0..200 {
-            if st
-                .cache
-                .region_bytes(crate::state::BASEMAP_ASSETS_REGION_ID)
-                .unwrap()
-                > 0
-            {
+            if st.cache.region_bytes(&asset_owner(Some(id))).unwrap() > 0 {
                 return;
             }
             tokio::time::sleep(std::time::Duration::from_millis(20)).await;
@@ -2796,7 +3030,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_basemap_warm_pins_the_global_glyphs_and_sprite_once() {
+    async fn a_basemap_warm_pins_the_regions_glyphs_and_sprite_once() {
         let addr = style_stub_with_assets().await;
         let db = NamedTempFile::new().unwrap();
         let st = state(&db, dev(), style_source(addr)).await;
@@ -2816,7 +3050,7 @@ mod tests {
         .unwrap();
         let snap = wait_done(&st, &job).await;
         assert_eq!(snap["state"], "done");
-        wait_assets(&st).await;
+        wait_assets(&st, "r1").await;
         let generation = st.style_state.read().await["basemap"].generation;
         let gk = crate::style::glyph_cache_source_at("basemap", "Noto Sans Regular", generation);
         assert!(
@@ -2871,7 +3105,7 @@ mod tests {
         assert_eq!(snap["state"], "capped");
         assert_eq!(snap["errors"], 0);
         assert!(
-            st.cache.all_region_bytes().unwrap().is_empty(),
+            st.cache.region_summary().unwrap().is_empty(),
             "the staged tiles and assets are discarded"
         );
     }
@@ -2904,6 +3138,7 @@ mod tests {
                 tile: CachedTile {
                     content_type: "application/x-protobuf".into(),
                     strong_etag: "\"old\"".into(),
+                    max_age: None,
                     upstream_validator: None,
                     status: 200,
                     fetched_at: now_secs(),
@@ -2918,7 +3153,7 @@ mod tests {
                 &old_assets,
                 i64::MAX,
                 i64::MAX,
-                Some(crate::state::BASEMAP_ASSETS_REGION_ID),
+                Some(&asset_owner(Some("r1"))),
                 now_secs(),
             )
             .unwrap();
@@ -2933,6 +3168,7 @@ mod tests {
                 &CachedTile {
                     content_type: "application/x-protobuf".into(),
                     strong_etag: "\"cached\"".into(),
+                    max_age: None,
                     upstream_validator: None,
                     status: 200,
                     fetched_at: now_secs(),
@@ -2987,11 +3223,8 @@ mod tests {
         .await
         .unwrap();
         wait_done(&st, &j1).await;
-        wait_assets(&st).await;
-        let after_first = st
-            .cache
-            .region_bytes(crate::state::BASEMAP_ASSETS_REGION_ID)
-            .unwrap();
+        wait_assets(&st, "r1").await;
+        let after_first = st.cache.region_bytes(&asset_owner(Some("r1"))).unwrap();
         let j2 = start_warm(
             &st,
             WarmRequest {
@@ -3007,10 +3240,7 @@ mod tests {
         .unwrap();
         wait_done(&st, &j2).await;
         // The second run is cache-first per key: no new fetch, no duplicate pinned bytes.
-        let after_second = st
-            .cache
-            .region_bytes(crate::state::BASEMAP_ASSETS_REGION_ID)
-            .unwrap();
+        let after_second = st.cache.region_bytes(&asset_owner(Some("r1"))).unwrap();
         assert_eq!(
             after_first, after_second,
             "the second basemap warm adds no duplicate asset bytes"
@@ -3058,6 +3288,7 @@ mod tests {
         let seeded = CachedTile {
             content_type: "application/x-protobuf".into(),
             strong_etag: "s".into(),
+            max_age: None,
             upstream_validator: None,
             status: 200,
             fetched_at: now,
@@ -3072,7 +3303,7 @@ mod tests {
             .pin_for_region(
                 TileKey::new(&gk, 0, 0, 0),
                 2_000_000_000,
-                Some(crate::state::BASEMAP_ASSETS_REGION_ID),
+                Some(&asset_owner(Some("r1"))),
             )
             .unwrap();
         let src = st.sources.read().await["basemap"].clone();

@@ -1,25 +1,15 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { ensureApiAdminGate } from '../src/shared/admin-gate.js'
+import { bindAdminRouter, ensureApiAdminGate } from '../src/shared/admin-gate.js'
 import type { ServerAPI } from '@signalk/server-api'
 
-function fakeApp (withSecurity: boolean): { app: ServerAPI, gated: string[] } {
-  const gated: string[] = []
-  const app = {
-    error: () => {},
-    ...(withSecurity ? { securityStrategy: { addAdminMiddleware: (p: string) => gated.push(p) } } : {})
-  } as unknown as ServerAPI
-  return { app, gated }
-}
-
-test('the gate installs the admin middleware once and reports true', () => {
-  const { app, gated } = fakeApp(true)
+test('the host root authorizes management on both server generations', () => {
+  const app = {} as ServerAPI
+  assert.equal(ensureApiAdminGate(app), false)
+  bindAdminRouter(app, { use () {}, route () {} })
   assert.equal(ensureApiAdminGate(app), true)
+  bindAdminRouter(app, { access () {} })
   assert.equal(ensureApiAdminGate(app), true)
-  assert.deepEqual(gated, ['/plugins/signalk-chart-locker/api'], 'installed exactly once')
-})
-
-test('the gate fails closed when no security strategy is present', () => {
-  const { app } = fakeApp(false)
+  bindAdminRouter(app, { get () {} })
   assert.equal(ensureApiAdminGate(app), false)
 })

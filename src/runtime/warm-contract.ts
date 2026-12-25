@@ -4,7 +4,7 @@ import { hasControlCharacter } from '../shared/text.js'
 import { isRecord } from '../shared/record.js'
 import { isNonnegativeSafeInteger } from '../shared/number.js'
 
-export type WarmState = 'running' | 'done' | 'cancelled' | 'capped' | 'error'
+export type WarmState = 'running' | 'done' | 'cancelled' | 'diskPressure' | 'capped' | 'error'
 
 export interface WarmSnapshot {
   total: number
@@ -19,7 +19,7 @@ export interface WarmJobSnapshot extends WarmSnapshot {
   jobId: string
 }
 
-const WARM_STATES = new Set<WarmState>(['running', 'done', 'cancelled', 'capped', 'error'])
+const WARM_STATES = new Set<WarmState>(['running', 'done', 'cancelled', 'diskPressure', 'capped', 'error'])
 const WARM_JOB_ID_RE = /^warm-[0-9a-f]{32}-([0-9]{1,20})$/
 const U64_MAX = 18_446_744_073_709_551_615n
 

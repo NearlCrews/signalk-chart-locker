@@ -104,6 +104,9 @@ pub(crate) enum StyleAssetKind {
 }
 
 pub(crate) fn valid_style_asset(kind: StyleAssetKind, content_type: &str, body: &[u8]) -> bool {
+    if body.is_empty() {
+        return false;
+    }
     let media_type = content_type
         .split(';')
         .next()
@@ -245,7 +248,7 @@ pub(crate) fn style_url_allowed(url: &str, allowed_hosts: &[String], allow_http:
     })
 }
 
-fn style_source_signature(source: &ChartSource) -> Option<String> {
+pub(crate) fn style_source_signature(source: &ChartSource) -> Option<String> {
     serde_json::to_vec(source)
         .ok()
         .map(|encoded| crate::fetcher::strong_etag(&encoded))
@@ -339,6 +342,18 @@ fn valid_persisted_style(
             .source_maxzoom
             .iter()
             .all(|(name, zoom)| persisted.source_tiles.contains_key(name) && *zoom <= 24)
+}
+
+pub(crate) fn check_archive_style(
+    encoded: &[u8],
+    source: &ChartSource,
+    allow_http: bool,
+) -> Option<u64> {
+    let p = serde_json::from_slice::<PersistedStyleState>(encoded).ok()?;
+    (encoded.len() <= MAX_PERSISTED_STYLE_BYTES
+        && valid_persisted_style(&p, source, allow_http)
+        && p.fetched_at <= now_secs() + 300)
+        .then_some(p.generation)
 }
 
 async fn persist_style_state(state: &AppState, source: &str, style: &StyleState) {
@@ -476,6 +491,15 @@ async fn fetch_and_learn(state: &AppState, source: &str) -> Option<Arc<Value>> {
     if !generation.is_multiple_of(2) {
         return None;
     }
+    if state.upstream_health.blocked(source, now_secs()) {
+        return state
+            .style_state
+            .read()
+            .await
+            .get(source)
+            .filter(|s| s.config_generation == generation)
+            .map(|s| s.document.clone());
+    }
     if let Some(document) = fresh_learned_document(state, source, generation).await {
         return Some(document);
     }
@@ -485,7 +509,24 @@ async fn fetch_and_learn(state: &AppState, source: &str) -> Option<Arc<Value>> {
     // Re-check under the flight: the winner may have learned the style while this caller waited.
     let learned = match fresh_learned_document(state, source, generation).await {
         Some(document) => Some(document),
-        None => learn_style(state, source, generation).await,
+        None => {
+            let result = learn_style(state, source, generation).await;
+            if state.config_generation.load(Ordering::Acquire) != generation {
+                None
+            } else if result.is_some() {
+                state.upstream_health.record_success(source, now_secs());
+                result
+            } else {
+                state.upstream_health.record_failure(source, now_secs());
+                state
+                    .style_state
+                    .read()
+                    .await
+                    .get(source)
+                    .filter(|s| s.config_generation == generation)
+                    .map(|s| s.document.clone())
+            }
+        }
     };
     state.inflight_finish(&flight_key, &flight).await;
     learned
@@ -505,7 +546,8 @@ async fn fresh_learned_document(
         .get(source)
         .filter(|existing| {
             existing.config_generation == generation
-                && now_secs() - existing.fetched_at < state.knobs.fresh_secs
+                && (now_secs() - existing.fetched_at < state.knobs.fresh_secs
+                    || state.upstream_health.blocked(source, now_secs()))
         })
         .map(|existing| existing.document.clone())
 }
@@ -562,10 +604,7 @@ async fn learn_style(state: &AppState, source: &str, generation: u64) -> Option<
             persist_style_state(state, source, &refreshed).await;
             return Some(document);
         }
-        Err(()) => {
-            let stale = existing.filter(|entry| entry.config_generation == generation);
-            return stale.map(|entry| entry.document.clone());
-        }
+        Err(()) => return None,
     };
     let style = Arc::new(style);
     let layers = style.get("layers").and_then(Value::as_array)?;
@@ -830,7 +869,8 @@ async fn glyphs(
                 &tile.content_type,
                 tile.blob.as_deref().unwrap_or_default(),
             )
-            && now_secs() - tile.fetched_at < state.knobs.fresh_secs
+            && now_secs() - tile.fetched_at
+                < crate::fetcher::freshness(&state, tile, state.knobs.fresh_secs, false)
         {
             if now_secs() - tile.last_access >= crate::fetcher::TOUCH_THROTTLE_SECS {
                 touch_detached(&state, &cache_source, 0, range_start, 0, now_secs());
@@ -900,6 +940,7 @@ fn new_asset_tile(f: crate::fetcher::Fetched, now: i64) -> CachedTile {
     CachedTile {
         content_type: f.content_type,
         strong_etag: crate::fetcher::strong_etag(&f.body),
+        max_age: f.max_age,
         upstream_validator: f.validator,
         status: 200,
         fetched_at: now,
@@ -949,28 +990,29 @@ async fn fetch_asset_response(
         .and_then(|tile| tile.upstream_validator.as_deref());
     let store_key = TileKey::new(cache_source, z, x, y);
     match crate::fetcher::fetch_upstream(state, health_source, upstream, validator).await {
-        Ok((304, _)) => {
+        Ok((304, response)) => {
             let Some(mut tile) = valid_stale else {
                 return StatusCode::BAD_GATEWAY.into_response();
             };
             let now = now_secs();
+            tile.max_age = response.max_age.or(tile.max_age);
             tile.fetched_at = now;
             tile.last_access = now;
             let response = tile_response(&tile, if_none_match);
             store_and_evict(state, store_key, tile, now, STYLE_ASSET_STORE).await;
             response
         }
-        Ok((200, fetched)) => {
-            if !valid_style_asset(kind, &fetched.content_type, &fetched.body) {
-                return StatusCode::BAD_GATEWAY.into_response();
-            }
+        Ok((200, fetched))
+            if !fetched.body.is_empty()
+                && valid_style_asset(kind, &fetched.content_type, &fetched.body) =>
+        {
             let now = now_secs();
             let tile = new_asset_tile(fetched, now);
             let response = tile_response(&tile, if_none_match);
             store_and_evict(state, store_key, tile, now, STYLE_ASSET_STORE).await;
             response
         }
-        Ok((404 | 204, _)) => {
+        Ok((404 | 204, _)) if valid_stale.is_none() => {
             let now = now_secs();
             let negative = CachedTile::negative(404, now);
             store_and_evict(state, store_key, negative, now, STYLE_ASSET_STORE).await;
@@ -987,6 +1029,9 @@ async fn fetch_asset_response(
                 && !state.cache_is_pinned(cache_source, z, x, y).await
             {
                 return StatusCode::BAD_GATEWAY.into_response();
+            }
+            if now_secs() - tile.last_access >= crate::fetcher::TOUCH_THROTTLE_SECS {
+                touch_detached(state, cache_source, z, x, y, now_secs());
             }
             crate::response::tile_http_response(
                 &tile.content_type,
@@ -1047,7 +1092,8 @@ async fn sprite_variant(
                 &tile.content_type,
                 tile.blob.as_deref().unwrap_or_default(),
             )
-            && now_secs() - tile.fetched_at < state.knobs.fresh_secs
+            && now_secs() - tile.fetched_at
+                < crate::fetcher::freshness(&state, tile, state.knobs.fresh_secs, false)
         {
             Some(tile_response(tile, if_none_match))
         } else if tile.status != 200 && now_secs() - tile.fetched_at < state.knobs.negative_ttl_secs
@@ -1138,7 +1184,8 @@ async fn vector_tile(
                 &tile.content_type,
                 tile.blob.as_deref().unwrap_or_default(),
             )
-            && now_secs() - tile.fetched_at < state.knobs.fresh_secs
+            && now_secs() - tile.fetched_at
+                < crate::fetcher::freshness(&state, tile, state.knobs.fresh_secs, false)
         {
             if now_secs() - tile.last_access >= crate::fetcher::TOUCH_THROTTLE_SECS {
                 touch_detached(&state, &cache_source, z, x, y, now_secs());
@@ -2079,6 +2126,7 @@ mod tests {
                 &CachedTile {
                     content_type: "application/x-protobuf".into(),
                     strong_etag: crate::fetcher::strong_etag(&body),
+                    max_age: None,
                     upstream_validator: None,
                     status: 200,
                     fetched_at: stored_at,
@@ -2223,6 +2271,7 @@ mod tests {
         let tile = crate::cache::CachedTile {
             content_type: "application/x-protobuf".into(),
             strong_etag: "g".into(),
+            max_age: None,
             upstream_validator: None,
             status: 200,
             fetched_at: now,
@@ -2282,6 +2331,7 @@ mod tests {
                 &crate::cache::CachedTile {
                     content_type: "text/html".into(),
                     strong_etag: crate::fetcher::strong_etag(&body),
+                    max_age: None,
                     upstream_validator: None,
                     status: 200,
                     fetched_at,

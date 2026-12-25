@@ -53,6 +53,7 @@ mod tests {
         CachedTile {
             content_type: "image/png".into(),
             strong_etag: "e".into(),
+            max_age: None,
             upstream_validator: None,
             status: 200,
             fetched_at: 0,

@@ -46,8 +46,11 @@ pub(crate) const RETAINED_BODY_BUDGET_BYTES: usize = MAX_ACTIVE_REQUESTS * MAX_R
     + crate::warm::MAX_ACTIVE_WARM_JOBS * crate::warm::MAX_RETAINED_WARM_BATCH_BYTES
     + crate::warm::MAX_RETAINED_COMPLETED_WARM_RESULTS_BYTES;
 const _: () = assert!(RETAINED_BODY_BUDGET_BYTES <= MANAGED_MEMORY_LIMIT_BYTES / 2);
-const TILECACHE_USER_AGENT: &str =
-    "signalk-chart-locker-tilecache/0.1.0 (+https://github.com/NearlCrews/signalk-chart-locker)";
+const TILECACHE_USER_AGENT: &str = concat!(
+    "signalk-chart-locker-tilecache/",
+    env!("CARGO_PKG_VERSION"),
+    " (+https://github.com/NearlCrews/signalk-chart-locker)"
+);
 
 /// The reserved pseudo-region id for position-warm pins. It is carved its own slice P of the regions
 /// budget R (real regions gate against R - P), so position-warm neither escapes nor starves the
@@ -236,8 +239,10 @@ pub struct AppState {
     /// Signaled by `mark_configured`, so a task can wait for the first configuration push.
     pub configured_notify: Arc<Notify>,
     pub config_generation: Arc<AtomicU64>,
+    pub archive_lock: Arc<Mutex<()>>,
     pub config_update: Arc<Mutex<()>>,
     pub control_token: Option<Arc<str>>,
+    pub low_data: Arc<AtomicBool>,
     pub geocoding_enabled: Arc<AtomicBool>,
     pub(crate) geocode_state: Arc<Mutex<crate::geocode::GeocodeState>>,
     /// Operator-facing counters for rejected warm requests and accepted config pushes.
@@ -298,11 +303,13 @@ impl AppState {
             configured: Arc::new(AtomicBool::new(false)),
             configured_notify: Arc::new(Notify::new()),
             config_generation: Arc::new(AtomicU64::new(0)),
+            archive_lock: Arc::new(Mutex::new(())),
             config_update: Arc::new(Mutex::new(())),
             control_token: std::env::var("TILECACHE_CONTROL_TOKEN")
                 .ok()
                 .filter(|value| !value.is_empty())
                 .map(Arc::from),
+            low_data: Arc::new(AtomicBool::new(false)),
             geocoding_enabled: Arc::new(AtomicBool::new(
                 std::env::var("TILECACHE_GEOCODING_ENABLED").as_deref() != Ok("0"),
             )),

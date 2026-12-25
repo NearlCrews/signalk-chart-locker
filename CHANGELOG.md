@@ -4,10 +4,27 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+<a id="v0110"></a>
+
+## [0.11.0] - 2026-12-25
+
+### Offline charts
+
+- Manage saved regions, cancel or resume downloads, configure position warming, and edit local
+  chart overrides from the panel. Check cache integrity and transfer offline regions between hosts.
+- Enable low-data mode to use upstream cache lifetimes on static charts.
+- Refresh tiles conditionally, keep usable copies during upstream failures, and report source
+  connectivity, failed requests, tile counts, and the oldest cached tile.
+- Preserve compatible downloads across settings changes, retry failed container launches, and
+  protect pinned data during configuration changes and power loss.
 
 ### Fixed
 
+- Interrupted configuration pushes finish safely. Failed refreshes preserve previous downloads,
+  and each region retains its own basemap assets. Database recovery preserves corrupt files.
+- The v1 chart routes use Signal K's public router and pass unknown identifiers to other providers.
+  Management routes use the server's admin-protected plugin router.
+- Position warming tracks longer downloads and checks the sources covered by saved regions.
 - Charts stay in the Signal K v2 resources API after the plugin restarts. Saving the settings, or
   disabling and enabling the plugin, used to leave the v2 API without Chart Locker's charts until the
   whole server restarted. The v1 routes were not affected.
@@ -23,15 +40,15 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
-- The chart source catalog moves to `signalk-chart-sources` 0.9.0. It corrects several attributions,
+- The chart source catalog moves to `signalk-chart-sources` 0.10.0. It corrects several attributions,
   and `traffic-vessel-density` now shows the annual average instead of a single month. Tiles already
   cached for that source are replaced as they expire.
 - The tile cache builds on Rust 1.100.1 with SQLite 3.55.0.
 - Every scheduled check starts from one workflow, so a quiet spell in the repository no longer
   switches off the checks on pushes and pull requests.
 - The development toolchain moves to its current releases, including ESLint 10 and TypeScript 7.1.
-  webpack stays on 5.113 until a `signalk-nearlcrews-ui` release reads bundles built with 5.114.
-- The configuration panel moves to `signalk-nearlcrews-ui` 0.14.2. Save and Discard stay focusable, marked unavailable, when they go idle while focused. Invalid checkboxes, radio groups, range inputs, and switches draw a dashed danger outline. The Light theme borders, disabled text, and tracks are slightly darker.
+  The panel builds with webpack 5.114.3 and webpack-cli 7.3.4.
+- The configuration panel moves to `signalk-nearlcrews-ui` 0.15.0. Save and Discard stay focusable, marked unavailable, when they go idle while focused. Invalid checkboxes, radio groups, range inputs, and switches draw a dashed danger outline. The Light theme borders, disabled text, and tracks are slightly darker.
 
 ### Security
 
@@ -1090,7 +1107,7 @@ All tile-cache compute lives in the container.
   recreating rather than crash-looping; and the egress SSRF guard also rejects the IPv6 6to4 and
   NAT64 transition ranges.
 
-[Unreleased]: https://github.com/NearlCrews/signalk-chart-locker/compare/v0.10.0...HEAD
+[0.11.0]: https://github.com/NearlCrews/signalk-chart-locker/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/NearlCrews/signalk-chart-locker/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/NearlCrews/signalk-chart-locker/compare/v0.8.4...v0.9.0
 [0.8.4]: https://github.com/NearlCrews/signalk-chart-locker/compare/v0.8.3...v0.8.4

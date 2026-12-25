@@ -24,7 +24,7 @@ export interface PositionWarmSettings {
   sources: string[]
 }
 
-export type RegionStatus = 'downloading' | 'ready' | 'capped' | 'error' | 'needs-redownload'
+export type RegionStatus = 'downloading' | 'ready' | 'cancelled' | 'diskPressure' | 'capped' | 'error' | 'needs-redownload'
 
 export interface SavedRegion {
   id: string
@@ -35,6 +35,7 @@ export interface SavedRegion {
   maxzoom: number
   createdAt: number
   lastDownloadedAt: number | null
+  lastAttemptAt?: number
   bytes: number
   status: RegionStatus
 }
@@ -87,7 +88,7 @@ export const MAX_REGION_NAME_LENGTH = 120
 export const MAX_REGION_ID_LENGTH = 128
 export const MAX_SAVED_REGIONS = 128
 export const MAX_REGION_TOTAL_ENTRIES = MAX_SAVED_REGIONS + 8
-const REGION_STATUSES = new Set<RegionStatus>(['downloading', 'ready', 'capped', 'error', 'needs-redownload'])
+const REGION_STATUSES = new Set<RegionStatus>(['downloading', 'ready', 'cancelled', 'diskPressure', 'capped', 'error', 'needs-redownload'])
 const SECONDS_PER_DAY = 86_400
 
 /** The accepted range of each numeric position-warm setting. The store normalizer and the settings
@@ -140,7 +141,7 @@ function normalizePositionWarm (value: unknown): PositionWarmSettings {
   }
 }
 
-function parseRegionState (raw: unknown, ids: Set<string>): SavedRegion | undefined {
+export function parseRegionState (raw: unknown, ids: Set<string>): SavedRegion | undefined {
   if (!isRecord(raw)) return undefined
   const name = normalizePrintableText(raw.name, MAX_REGION_NAME_LENGTH)
   if (typeof raw.id !== 'string' || raw.id.length === 0 || raw.id.length > MAX_REGION_ID_LENGTH || hasControlCharacter(raw.id) || ids.has(raw.id) ||
@@ -162,6 +163,7 @@ function parseRegionState (raw: unknown, ids: Set<string>): SavedRegion | undefi
     maxzoom: raw.maxzoom,
     createdAt: raw.createdAt,
     lastDownloadedAt: raw.lastDownloadedAt,
+    ...(typeof raw.lastAttemptAt === 'number' && Number.isSafeInteger(raw.lastAttemptAt) && raw.lastAttemptAt >= 0 ? { lastAttemptAt: raw.lastAttemptAt } : {}),
     bytes: raw.bytes,
     status: raw.status as RegionStatus
   }

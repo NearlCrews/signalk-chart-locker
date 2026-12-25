@@ -62,7 +62,7 @@ export function createPositionWarmer (deps: Deps): PositionWarmer {
       const settings = store.positionWarm
       const sources = selectWarmable(settings.sources)
       if (sources.length === 0) return
-      if (!shouldWarm(pos, store.regions, settings, trigger, nowMs)) return
+      if (!shouldWarm(pos, store.regions, { ...settings, sources }, trigger, nowMs)) return
       const bboxes = bboxesAround(pos, settings.radiusMeters)
       const minzoom = Math.max(0, settings.baseZoom - ZOOM_SPREAD)
       const maxzoom = Math.min(MAX_WARM_ZOOM, settings.baseZoom + ZOOM_SPREAD)

@@ -9,7 +9,6 @@ import { fakeApp, fakeManager, setContainerManager, clearGlobals, statusSlot, wa
 import { buildPmtilesFixture } from './pmtiles-fixture.js'
 
 interface ChartApp extends ReturnType<typeof fakeApp> {
-  config: { configPath: string }
   getDataDirPath: () => string
   registerResourceProvider: (provider: unknown) => void
   get: (path: string, handler: unknown) => void
@@ -27,7 +26,6 @@ function chartApp (configPath: string): { app: ChartApp, providers: unknown[], r
   // Extended in place rather than spread: the recorder derives its status and error views from the
   // one slot record it holds, and a spread would freeze those views at the moment of the copy.
   const app = Object.assign(fakeApp(), {
-    config: { configPath },
     getDataDirPath: () => configPath,
     registerResourceProvider: (p: unknown) => providers.push(p),
     get: (path: string, handler: unknown) => { routes[path] = handler }
@@ -144,6 +142,8 @@ test('registerWithRouter mounts chart reads through the readonly access scope', 
   const accessLevels: string[] = []
   try {
     plugin.registerWithRouter?.({
+      use () {},
+      route () {},
       get: (p: string, h: unknown) => { routerRoutes[p] = h },
       post: (p: string, h: unknown) => { routerRoutes[p] = h },
       delete: (p: string, h: unknown) => { routerRoutes[p] = h },
@@ -174,6 +174,8 @@ test('registerWithRouter preserves legacy public read routes when scoped routers
   const routerRoutes: Record<string, unknown> = {}
   try {
     plugin.registerWithRouter?.({
+      use () {},
+      route () {},
       get: (p: string, h: unknown) => { routerRoutes[p] = h },
       post: (p: string, h: unknown) => { routerRoutes[p] = h },
       delete: (p: string, h: unknown) => { routerRoutes[p] = h }
@@ -189,12 +191,11 @@ test('registerWithRouter preserves legacy public read routes when scoped routers
   }
 })
 
-test('registerWithRouter does not mount management routes when no security strategy is present', async () => {
+test('registerWithRouter does not mount management routes when no trusted root router is present', async () => {
   const root = await configRoot()
   setContainerManager(fakeManager())
   const { app } = chartApp(root)
-  // Model a server with no security strategy: strip the helper default so the admin gate fails closed.
-  delete (app as unknown as Record<string, unknown>).securityStrategy
+  // A read-only router lacks the host root registration surface.
   const plugin = createPlugin(app as never)
   const routerRoutes: Record<string, unknown> = {}
   try {
@@ -203,29 +204,30 @@ test('registerWithRouter does not mount management routes when no security strat
       post: (p: string, h: unknown) => { routerRoutes[p] = h },
       delete: (p: string, h: unknown) => { routerRoutes[p] = h }
     } as never)
-    assert.equal(routerRoutes['/api/charts'], undefined, '/api/charts must not be registered without a security strategy')
-    assert.equal(routerRoutes['/api/charts/:id/override'], undefined, '/api/charts/:id/override must not be registered without a security strategy')
+    assert.equal(routerRoutes['/api/charts'], undefined, '/api/charts must not be registered without a trusted root router')
+    assert.equal(routerRoutes['/api/charts/:id/override'], undefined, '/api/charts/:id/override must not be registered without a trusted root router')
   } finally {
     clearGlobals()
     await rm(root, { recursive: true, force: true })
   }
 })
 
-test('registerWithRouter mounts management routes when a security strategy is present', async () => {
+test('registerWithRouter mounts management routes when a trusted root router is present', async () => {
   const root = await configRoot()
   setContainerManager(fakeManager())
   const { app } = chartApp(root)
-  ;(app as unknown as Record<string, unknown>).securityStrategy = { addAdminMiddleware: () => {} }
   const plugin = createPlugin(app as never)
   const routerRoutes: Record<string, unknown> = {}
   try {
     plugin.registerWithRouter?.({
+      use () {},
+      route () {},
       get: (p: string, h: unknown) => { routerRoutes[p] = h },
       post: (p: string, h: unknown) => { routerRoutes[p] = h },
       delete: (p: string, h: unknown) => { routerRoutes[p] = h }
     } as never)
-    assert.equal(typeof routerRoutes['/api/charts'], 'function', '/api/charts must be registered with a security strategy')
-    assert.equal(typeof routerRoutes['/api/charts/:id/override'], 'function', '/api/charts/:id/override must be registered with a security strategy')
+    assert.equal(typeof routerRoutes['/api/charts'], 'function', '/api/charts must be registered with a trusted root router')
+    assert.equal(typeof routerRoutes['/api/charts/:id/override'], 'function', '/api/charts/:id/override must be registered with a trusted root router')
   } finally {
     clearGlobals()
     await rm(root, { recursive: true, force: true })
@@ -325,6 +327,8 @@ test('a stopped plugin answers PMTiles requests as unavailable rather than as a 
   const readRoutes: Record<string, (req: unknown, res: unknown) => void> = {}
   const adminRoutes: Record<string, (req: unknown, res: unknown) => unknown> = {}
   plugin.registerWithRouter?.({
+    use () {},
+    route () {},
     get: (p: string, h: (req: unknown, res: unknown) => unknown) => { adminRoutes[p] = h; readRoutes[p] = h as never },
     post: (p: string, h: (req: unknown, res: unknown) => unknown) => { adminRoutes[p] = h },
     delete: (p: string, h: (req: unknown, res: unknown) => unknown) => { adminRoutes[p] = h }

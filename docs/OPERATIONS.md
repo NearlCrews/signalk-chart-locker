@@ -49,6 +49,22 @@ adopted for management routes only, and public tile routes stay unavailable unti
 If the reconcile then fails, the adoption is rolled back and the plugin reports the container
 unavailable, exactly as it would have without adoption.
 
+## Connections and restarts
+
+Startup retries a missing manager or failed launch after five seconds, doubling the delay up to
+five minutes. When Signal K sends a restart reason on a settings save, a healthy container with
+the same image tag, mount and control token stays running. Budget, retention and low-data changes
+apply live. A changed source catalog invalidates jobs using the old catalog. Disabling the plugin,
+shutting down, or stopping without a reason stops the owned container. The process gives HTTP,
+downloads and fills a shared eight-second drain plus one second for runtime shutdown.
+
+A source that times out, loses its connection or returns HTTP 429 or a server error enters a retry
+delay of five seconds to five minutes. Existing eligible tiles and learned styles remain available
+during backoff. The panel reports the latest connection state and failures since container start.
+Low-data mode uses the provider's `Cache-Control` freshness for static tile and asset reads, less
+the reported `Age`, up to one year. Missing directives leave normal freshness in effect. Dynamic
+overlays keep their shorter source limits.
+
 ## Cache capacity and disk safety
 
 The configured cap controls tile bytes tracked by SQLite. Saved-region tiles are pinned and exempt
@@ -67,11 +83,11 @@ SQLite reuses them before it grows the file. When a write would consume that res
 - Live tile bytes are still returned to the requesting client.
 - The tile is not stored.
 - A disk-pressure counter is incremented.
-- A saved-region download stops as `capped` and keeps the region's previous pins.
+- A saved-region download stops as `diskPressure` and keeps the region's previous pins.
 - The panel reports the condition through cache statistics.
 
 The safe clear action deletes only unpinned scroll rows. It does not remove saved-region tiles,
-position-warm pins, or global basemap assets.
+position-warm pins, or basemap assets owned by saved regions.
 
 SQLite also retains the learned documents and upstream templates for up to four vector styles. The
 first configuration push after a container restart restores entries whose complete catalog source
@@ -80,9 +96,10 @@ A changed or removed style source deletes its retained metadata and must be lear
 upstream. This metadata is not removed by the safe clear action and remains usable offline past the
 normal style freshness window.
 
-Cache-cap configuration publication is transactional. The container validates irreducible pinned
-bytes first, then evicts eligible scroll data, returns free SQLite pages to the filesystem, and
-publishes the candidate settings only after enforcement succeeds. A cap below pinned saved coverage
+The first authenticated configuration sets the cap before startup eviction. Configuration
+publication continues if the requesting client disconnects. The container checks pinned bytes,
+evicts eligible scroll data, then publishes settings. It reclaims free SQLite pages in the
+background. A cap below pinned saved coverage
 is rejected before eviction. The prior container configuration remains active when one exists; a
 fresh container whose retained database already exceeds its first requested cap remains
 unconfigured. Increase the cap, or delete saved coverage and redownload only what fits, then retry
@@ -95,7 +112,9 @@ Region states are:
 
 - `downloading`: a warm job is active or an accepted warm start is pending recovery by region ID.
 - `ready`: every requested tile completed within the budget.
-- `capped`: the warm reached a cache or pinned-byte limit.
+- `capped` means the warm reached a cache or pinned-byte limit.
+- `diskPressure` means the filesystem reserve stopped a write.
+- `cancelled` means the operator stopped the job.
 - `error`: the job failed or disappeared.
 - `needs-redownload`: durable metadata exists, but the cache no longer contains the region pins.
 
@@ -114,6 +133,38 @@ set fits the budget. Rejected, capped, cancelled, or failed replacements therefo
 previous usable pins. Only one warm may target a region at a time. Deleting a region first cancels and
 drains its active warm, then removes container pins, and removes metadata only after that succeeds.
 
+Use **Saved regions and offline charts** in Chart Locker to create a region, cancel or resume
+downloads, configure position warming and change local chart overrides. These actions apply
+immediately. **Resume download** reuses completed, pinned batches after a failed or cancelled job
+when they fit the budget. Deletion releases checkpoints and that region's style assets. Shared
+tiles remain pinned while another region references them. Refreshes send stored validators for
+stale tiles. A failed refresh leaves the last successful timestamp and previous coverage intact.
+SQLite syncs the promotion commit before the job reports completion.
+
+### Transfer a region
+
+1. On the source system select **Export** for a ready region. Allow extra disk space for a second
+   copy. The panel reports a UUID filename ending in `.clr`.
+2. Copy that file unchanged beside the destination's `cache.sqlite` in `chart-locker-tilecache`
+   under the Signal K data directory, or in the configured external cache directory. Ensure the
+   container user can read it. Transfer only charts you have permission to copy.
+3. Select **Import archive**, paste the UUID without the extension and select **Import region**.
+   The destination needs matching chart sources, compatible styles and sufficient cache budget.
+   It assigns a new region ID. Confirm the area displays offline before deleting either archive.
+
+Import only trusted files. The SHA-256 checksum detects damaged copies and provides no proof of
+origin. Archive files remain on disk outside the managed cache cap until manually removed.
+
+### Database recovery
+
+Select **Check database** to run SQLite's integrity check using a separate read connection. If
+the check fails, stop the plugin and preserve the entire cache directory before attempting repair.
+On a corrupt database or invalid SQLite file at open, the container moves the database and any
+remaining WAL and shared-memory files into a sibling `cache.corrupt-<uuid>` directory and starts
+an empty cache. Check the `cache_quarantined` log entry for its location. Other open failures
+leave the database in place. Correct permissions or free space before retrying. Restore a known
+good backup while stopped, import archives, or download missing regions again.
+
 ## Reverse-geocoding privacy and availability
 
 The Advanced `geocodingEnabled` setting defaults to true. When enabled, region auto-naming sends the
@@ -131,7 +182,8 @@ lookup cache is intentionally non-durable and is cleared by a container restart.
 
 Position warming defaults to enabled with no selected sources, a 3,704 meter radius, a 1,852 meter
 movement threshold, a 60 second interval, and base zoom 12. It performs no downloads until sources
-are selected.
+are selected. A ready region suppresses warming only for covered sources. A running job is
+polled until completion or plugin shutdown, including downloads taking more than ten seconds.
 
 The server accepts these limits:
 
@@ -266,7 +318,8 @@ container start. Cleanup of abandoned staging pins is also deferred, with
 `event=cache_staging_cleanup_deferred reason=auto_vacuum_disk_full`, so a second write cannot turn the
 storage optimization fallback into a startup failure. Logical cache clears still complete in this
 deferred state, although the database file cannot return free pages to the filesystem until
-conversion succeeds.
+conversion succeeds. Other conversion failures also defer the optimization until a later start.
+Check the container log and the integrity of the original cache before retrying.
 
 ## Troubleshooting checklist
 

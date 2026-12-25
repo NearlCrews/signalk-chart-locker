@@ -37,8 +37,8 @@ export function insideBox (pos: Position, bbox: LngLatBbox | null): boolean {
  * complete coverage, and downloading regions already have an active job. Capped, error, and
  * needs-redownload regions may be incomplete, so position warming remains available inside them.
  */
-export function insideAnyRegion (pos: Position, regions: SavedRegion[]): boolean {
-  return regions.some((region) => (region.status === 'ready' || region.status === 'downloading') && insideBox(pos, region.bbox))
+export function insideAnyRegion (pos: Position, regions: SavedRegion[], sources: readonly string[] = []): boolean {
+  return regions.some((region) => (region.status === 'ready' || region.status === 'downloading') && insideBox(pos, region.bbox) && sources.every((id) => region.sourceIds.includes(id)))
 }
 
 const EARTH_RADIUS_M = 6_371_000
@@ -84,7 +84,7 @@ export const MIN_WARM_INTERVAL_SECS = 60
 export function shouldWarm (pos: Position, regions: SavedRegion[], settings: PositionWarmSettings, trigger: WarmTrigger, nowMs: number): boolean {
   if (!isValidPosition(pos)) return false
   if (!settings.enabled) return false
-  if (insideAnyRegion(pos, regions)) return false
+  if (insideAnyRegion(pos, regions, settings.sources)) return false
   if (nowMs < trigger.backoffUntilMs) return false
   if (trigger.lastPos !== null) {
     const intervalMs = Math.max(MIN_WARM_INTERVAL_SECS, settings.intervalSecs) * 1000

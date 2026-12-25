@@ -10,7 +10,7 @@ const settings = { ...DEFAULT_REGIONS_STORE.positionWarm, enabled: true, sources
 const fresh: WarmTrigger = { lastPos: null, lastWarmMs: 0, backoffUntilMs: 0 }
 
 function region (bbox: LngLatBbox): SavedRegion {
-  return { id: 'r1', name: 'Test', bbox, sourceIds: [], minzoom: 6, maxzoom: 12, createdAt: 0, lastDownloadedAt: null, bytes: 0, status: 'ready' }
+  return { id: 'r1', name: 'Test', bbox, sourceIds: ['seamark'], minzoom: 6, maxzoom: 12, createdAt: 0, lastDownloadedAt: null, bytes: 0, status: 'ready' }
 }
 
 test('insideBox is true only within the box', () => {
@@ -118,4 +118,9 @@ test('only ready and actively downloading regions suppress automatic warming', (
 test('shouldWarm with an empty regions list fires on the first fix (migrated null bbox)', () => {
   const pos = { latitude: 0.5, longitude: 0.5 }
   assert.equal(shouldWarm(pos, [], settings, fresh, 1_000_000), true)
+})
+
+test('position warming continues for a source absent from a ready region', () => {
+  const ready = region([-123, 37, -122, 38])
+  assert.equal(shouldWarm(here, [ready], { ...settings, sources: ['basemap'] }, fresh, 0), true)
 })

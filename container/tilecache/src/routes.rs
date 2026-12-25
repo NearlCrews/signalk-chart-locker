@@ -29,11 +29,15 @@ pub fn app(state: AppState) -> Router {
     let admission = Admission {
         requests: state.request_semaphore.clone(),
         health: state.health_request_semaphore.clone(),
+        control: Arc::new(Semaphore::new(1)),
         wait_ms: state.knobs.admission_wait_ms,
     };
     let control_token = state.control_token.clone();
     Router::new()
         .route("/health", get(health))
+        .route("/archive/export", post(crate::archive::export))
+        .route("/archive/import", post(crate::archive::import))
+        .route("/cache/integrity", post(integrity))
         .route("/cache/stats", get(stats))
         .route("/config", post(config))
         .route("/cache/scroll-ttl", post(set_scroll_ttl))
@@ -81,6 +85,7 @@ async fn require_control_token(
 struct Admission {
     requests: Arc<Semaphore>,
     health: Arc<Semaphore>,
+    control: Arc<Semaphore>,
     wait_ms: u64,
 }
 
@@ -102,6 +107,10 @@ async fn request_admission(
     let wait_ms = admission.wait_ms;
     let semaphore = if is_health {
         admission.health
+    } else if (request.uri().path() == "/config" || request.uri().path().starts_with("/warm"))
+        && admission.requests.available_permits() == 0
+    {
+        admission.control
     } else {
         admission.requests
     };
@@ -212,6 +221,16 @@ async fn health(State(st): State<AppState>) -> Response {
     }
 }
 
+async fn integrity(State(st): State<AppState>) -> Response {
+    match st
+        .cache_task("cache_integrity", None, |cache| cache.integrity())
+        .await
+    {
+        Some(ok) => Json(serde_json::json!({"ok":ok})).into_response(),
+        None => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    }
+}
+
 async fn stats(State(st): State<AppState>) -> Response {
     let cap = st.live_cap_bytes.load(Ordering::Relaxed);
     let r = st.live_regions_budget.load(Ordering::Relaxed);
@@ -290,7 +309,7 @@ async fn stats(State(st): State<AppState>) -> Response {
             (
                 h.source,
                 serde_json::json!({
-                    "slow": h.streak > 0,
+                    "slow": h.streak > 0, "failures":h.failures, "online":h.online, "retryAt":h.retry_at,
                     "timeoutSecs": h.timeout_ms.div_ceil(1000),
                     "lastTimeoutAt": h.last_timeout_at,
                 }),
@@ -352,6 +371,8 @@ struct ConfigBody {
     scroll_ttl_secs: Option<i64>,
     #[serde(default)]
     geocoding_enabled: Option<bool>,
+    #[serde(default)]
+    low_data: bool,
 }
 
 const MAX_CONFIG_SOURCES: usize = 128;
@@ -404,6 +425,13 @@ enum CapEnforcement {
 /// per-region delete converges it. The physical total stays at or below the cap throughout. This is
 /// documented and acceptable, not a bug.
 async fn config(State(st): State<AppState>, Json(body): Json<ConfigBody>) -> Response {
+    // Only the request awaits the join. A client disconnect cannot strand an odd generation.
+    tokio::spawn(apply_config(st, body))
+        .await
+        .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
+}
+
+async fn apply_config(st: AppState, body: ConfigBody) -> Response {
     // Serialize the fallback reads as well as publication. Two partial config pushes must derive their
     // omitted fields from one coherent predecessor rather than racing on independently loaded atomics.
     let _config_guard = st.config_update.lock().await;
@@ -464,11 +492,6 @@ async fn config(State(st): State<AppState>, Json(body): Json<ConfigBody>) -> Res
         return (StatusCode::BAD_REQUEST, reason).into_response();
     }
     let source_count = body.sources.len();
-    // Odd means a replacement is in progress. Generation-aware warm and style work refuses to commit
-    // under it; the final increment publishes one coherent even generation. Enforce the physical cap
-    // before publishing any in-memory state, so a failed SQLite operation leaves the previous config,
-    // configured flag, and success counter intact.
-    st.config_generation.fetch_add(1, Ordering::AcqRel);
     let cache = st.cache.clone();
     match tokio::task::spawn_blocking(move || {
         let pinned_bytes = cache.pinned_bytes();
@@ -478,14 +501,12 @@ async fn config(State(st): State<AppState>, Json(body): Json<ConfigBody>) -> Res
             });
         }
         cache.evict_to(cap)?;
-        cache.reclaim_free_pages()?;
         Ok::<CapEnforcement, rusqlite::Error>(CapEnforcement::Applied)
     })
     .await
     {
         Ok(Ok(CapEnforcement::Applied)) => {}
         Ok(Ok(CapEnforcement::Irreducible { pinned_bytes })) => {
-            st.config_generation.fetch_add(1, Ordering::Release);
             return (
                 StatusCode::CONFLICT,
                 Json(serde_json::json!({
@@ -497,34 +518,32 @@ async fn config(State(st): State<AppState>, Json(body): Json<ConfigBody>) -> Res
                 .into_response();
         }
         Ok(Err(error)) => {
-            st.config_generation.fetch_add(1, Ordering::Release);
             st.cache
                 .record_operation_error("config_cap_enforcement_failed", None, &error);
             return StatusCode::INTERNAL_SERVER_ERROR.into_response();
         }
         Err(error) => {
-            st.config_generation.fetch_add(1, Ordering::Release);
             st.cache
                 .record_operation_error("config_cap_task_failed", None, &error);
             return StatusCode::INTERNAL_SERVER_ERROR.into_response();
         }
     }
-    {
-        let mut map = st.sources.write().await;
-        *map = body
-            .sources
-            .into_iter()
-            .map(|source| (source.id.clone(), source))
-            .collect();
-    }
-    // Rehydrate only exact catalog matches. Changed or removed style sources are deleted from the
-    // durable metadata table, while an unchanged source keeps the cache-key generation that names its
-    // pinned glyphs, sprites, and tiles.
-    let published_generation = st
-        .config_generation
-        .load(Ordering::Acquire)
-        .saturating_add(1);
-    crate::style::rehydrate_style_state(&st, published_generation).await;
+    let sources = body
+        .sources
+        .into_iter()
+        .map(|source| (source.id.clone(), source))
+        .collect();
+    // Only a different catalog invalidates learned styles and in-flight jobs.
+    let publication =
+        if !st.configured.load(Ordering::Acquire) || *st.sources.read().await != sources {
+            let published = st.config_generation.fetch_add(1, Ordering::AcqRel) + 2;
+            *st.sources.write().await = sources;
+            crate::style::rehydrate_style_state(&st, published).await;
+            Some(published)
+        } else {
+            None
+        };
+    st.low_data.store(body.low_data, Ordering::Release);
     if let Some(pb) = body.public_base {
         *st.public_base.write().await = pb;
     }
@@ -543,10 +562,18 @@ async fn config(State(st): State<AppState>, Json(body): Json<ConfigBody>) -> Res
     if let Some(enabled) = body.geocoding_enabled {
         st.geocoding_enabled.store(enabled, Ordering::Release);
     }
-    st.config_generation.fetch_add(1, Ordering::Release);
+    if let Some(published) = publication {
+        st.config_generation.store(published, Ordering::Release);
+    }
     // Wakes the sweeper, which then sees the TTL published above.
     st.mark_configured();
     st.config_pushes.fetch_add(1, Ordering::Relaxed);
+    let cache = st.cache.clone();
+    tokio::task::spawn_blocking(move || {
+        if let Err(e) = cache.reclaim_free_pages() {
+            cache.record_operation_error("config_reclaim_failed", None, &e);
+        }
+    });
     eprintln!("event=config_push_applied sources={source_count}");
     StatusCode::NO_CONTENT.into_response()
 }
@@ -601,17 +628,23 @@ async fn region_bytes_route(State(st): State<AppState>, Path(region_id): Path<St
 /// GET /cache/regions: all region byte totals in one SQLite query.
 async fn all_region_bytes_route(State(st): State<AppState>) -> Response {
     match st
-        .cache_task("cache_region_totals", None, |cache| {
-            cache.all_region_bytes()
-        })
+        .cache_task("cache_region_totals", None, |cache| cache.region_summary())
         .await
     {
         Some(rows) => {
-            let regions: serde_json::Map<String, serde_json::Value> = rows
-                .into_iter()
-                .map(|(id, bytes)| (id, serde_json::json!(bytes)))
-                .collect();
-            Json(serde_json::json!({ "regions": regions })).into_response()
+            let mut regions = serde_json::Map::new();
+            let mut details = serde_json::Map::new();
+            for (id, bytes, count, oldest) in rows {
+                if id.starts_with(crate::cache::STAGING_REGION_PREFIX) || id.contains(':') {
+                    continue;
+                }
+                details.insert(
+                    id.clone(),
+                    serde_json::json!({"tileCount":count,"oldestFetchedAt":oldest}),
+                );
+                regions.insert(id, serde_json::json!(bytes));
+            }
+            Json(serde_json::json!({"regions":regions,"details":details})).into_response()
         }
         None => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     }
@@ -1454,6 +1487,7 @@ mod tests {
                 &CachedTile {
                     content_type: "image/png".into(),
                     strong_etag: "\"existing\"".into(),
+                    max_age: None,
                     upstream_validator: None,
                     status: 200,
                     fetched_at: now,
@@ -1497,6 +1531,37 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn disconnected_config_finishes_and_compatible_edits_keep_the_generation() {
+        let db = NamedTempFile::new().unwrap();
+        let state = dev_state(&db);
+        let lock = state.config_update.lock().await;
+        let body = || serde_json::from_str(r#"{"sources":[]}"#).unwrap();
+        let mut request = Box::pin(config(State(state.clone()), Json(body())));
+        tokio::select! {
+            biased;
+            _ = &mut request => panic!("publication should be blocked"),
+            _ = tokio::task::yield_now() => {}
+        }
+        drop(request);
+        drop(lock);
+        tokio::time::timeout(std::time::Duration::from_secs(2), async {
+            while state.config_pushes.load(Ordering::Acquire) == 0 {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .unwrap();
+        let generation = state.config_generation.load(Ordering::Acquire);
+        assert_eq!(generation % 2, 0);
+        let mut update: ConfigBody = body();
+        update.low_data = true;
+        let response = config(State(state.clone()), Json(update)).await;
+        assert!(response.status().is_success());
+        assert!(state.low_data.load(Ordering::Acquire));
+        assert_eq!(state.config_generation.load(Ordering::Acquire), generation);
+    }
+
+    #[tokio::test]
     async fn a_cap_below_pinned_bytes_is_rejected_and_region_deletion_allows_retry() {
         let db = NamedTempFile::new().unwrap();
         let state = dev_state(&db);
@@ -1509,6 +1574,7 @@ mod tests {
                 &CachedTile {
                     content_type: "image/png".into(),
                     strong_etag: "\"existing\"".into(),
+                    max_age: None,
                     upstream_validator: None,
                     status: 200,
                     fetched_at: now,
@@ -1539,6 +1605,7 @@ mod tests {
             .unwrap();
         let (status, body) = body_string(rejected).await;
         assert_eq!(status, StatusCode::CONFLICT);
+        assert_eq!(state.config_generation.load(Ordering::Acquire), 0);
         assert!(body.contains("\"error\":\"capBelowPinnedBytes\""));
         assert!(body.contains("\"pinnedBytes\":4"));
         assert!(!state.configured.load(Ordering::Relaxed));
@@ -1651,6 +1718,7 @@ mod tests {
                 &CachedTile {
                     content_type: "image/png".into(),
                     strong_etag: "\"frame\"".into(),
+                    max_age: None,
                     upstream_validator: None,
                     status: 200,
                     fetched_at,
@@ -1806,7 +1874,7 @@ mod tests {
             .unwrap();
         let (status, body) = body_string(resp).await;
         assert_eq!(status, StatusCode::OK);
-        assert_eq!(body, r#"{"regions":{}}"#);
+        assert_eq!(body, r#"{"details":{},"regions":{}}"#);
     }
 
     #[tokio::test]
@@ -2155,6 +2223,7 @@ mod tests {
                 &crate::cache::CachedTile {
                     content_type: "image/png".into(),
                     strong_etag: "e".into(),
+                    max_age: None,
                     upstream_validator: None,
                     status: 200,
                     fetched_at: 0,
@@ -2200,6 +2269,7 @@ mod tests {
                 &crate::cache::CachedTile {
                     content_type: "image/png".into(),
                     strong_etag: "e".into(),
+                    max_age: None,
                     upstream_validator: None,
                     status: 200,
                     fetched_at: 0,

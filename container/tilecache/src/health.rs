@@ -15,13 +15,20 @@ const STREAK_CAP: u32 = 2;
 const RECOVERY_SECS: i64 = 300;
 
 /// One source's escalation state.
+#[derive(Default)]
 struct SourceHealth {
+    failures: u64,
+    consecutive: u32,
+    retry_at: i64,
     streak: u32,
     last_timeout_at: i64,
 }
 
 /// A per-source health row for the stats route. Plain data so the route owns the wire shape.
 pub struct HealthSnapshot {
+    pub failures: u64,
+    pub online: bool,
+    pub retry_at: i64,
     pub source: String,
     pub streak: u32,
     pub timeout_ms: u64,
@@ -66,24 +73,33 @@ impl UpstreamHealth {
     /// Record a timed-out fetch: bump the streak (capped) and stamp the time.
     pub fn record_timeout(&self, id: &str, now: i64) {
         let mut map = self.map();
-        let entry = map.entry(id.to_string()).or_insert(SourceHealth {
-            streak: 0,
-            last_timeout_at: now,
-        });
+        let entry = map.entry(id.to_owned()).or_default();
         entry.streak = (entry.streak + 1).min(STREAK_CAP);
         entry.last_timeout_at = now;
+        Self::fail(entry, now);
     }
 
-    /// Record a completed HTTP response (any status, so a fast 404 counts as responsive). After
-    /// `RECOVERY_SECS` of quiet the entry is dropped (full recovery); within the window the escalation
-    /// stays sticky, so a source that genuinely needs a long timeout does not oscillate back to the base
-    /// after each success.
+    fn fail(entry: &mut SourceHealth, now: i64) {
+        entry.failures = entry.failures.saturating_add(1);
+        entry.consecutive = entry.consecutive.saturating_add(1);
+        entry.retry_at = now + (5_i64 << (entry.consecutive - 1).min(6)).min(300);
+    }
+
+    pub fn record_failure(&self, id: &str, now: i64) {
+        Self::fail(self.map().entry(id.to_owned()).or_default(), now);
+    }
+
+    pub fn blocked(&self, id: &str, now: i64) -> bool {
+        self.map().get(id).is_some_and(|h| now < h.retry_at)
+    }
+
     pub fn record_success(&self, id: &str, now: i64) {
         let mut map = self.map();
-        if let Some(h) = map.get(id) {
-            if now - h.last_timeout_at >= RECOVERY_SECS {
-                map.remove(id);
-            }
+        let h = map.entry(id.to_owned()).or_default();
+        h.consecutive = 0;
+        h.retry_at = 0;
+        if now - h.last_timeout_at >= RECOVERY_SECS {
+            h.streak = 0;
         }
     }
 
@@ -98,6 +114,9 @@ impl UpstreamHealth {
             .iter()
             .map(|(source, h)| HealthSnapshot {
                 source: source.clone(),
+                failures: h.failures,
+                online: h.consecutive == 0,
+                retry_at: h.retry_at,
                 streak: h.streak,
                 timeout_ms: self.schedule(h.streak),
                 last_timeout_at: h.last_timeout_at,

@@ -50,6 +50,7 @@ fn eviction_target(cap_bytes: i64) -> i64 {
 pub struct CachedTile {
     pub content_type: String,
     pub strong_etag: String,
+    pub max_age: Option<i64>,
     pub upstream_validator: Option<String>,
     pub status: i64,
     pub fetched_at: i64,
@@ -65,6 +66,7 @@ impl CachedTile {
         CachedTile {
             content_type: String::new(),
             strong_etag: String::new(),
+            max_age: None,
             upstream_validator: None,
             status,
             fetched_at: now,
@@ -132,6 +134,7 @@ pub struct PutManyOutcome {
     pub stored: usize,
     pub bytes_added: i64,
     pub capped: bool,
+    pub disk_pressure: bool,
 }
 
 impl PutManyOutcome {
@@ -140,6 +143,7 @@ impl PutManyOutcome {
         stored: 0,
         bytes_added: 0,
         capped: true,
+        disk_pressure: true,
     };
 }
 
@@ -173,6 +177,8 @@ pub struct StoredLearnedStyle {
     pub fetched_at: i64,
 }
 
+type RegionSummary = (String, i64, i64, Option<i64>);
+
 struct Inner {
     conn: Connection,
     total_bytes: i64,
@@ -182,12 +188,13 @@ struct Inner {
     /// put_many_pinned, delete_region, and a live-proxy put that keeps a tile pinned).
     real_region_cache: i64,
     regions_dirty: bool,
+    categories: [Option<i64>; 2],
 }
 
 /// The disk tile cache, opened at a path on the mounted cache volume.
 pub struct TileCache {
     inner: Mutex<Inner>,
-    db_path: PathBuf,
+    pub(crate) db_path: PathBuf,
     disk_pressure_events: AtomicU64,
     operation_error_events: AtomicU64,
 }
@@ -225,6 +232,9 @@ impl TileCache {
         Self::ensure_schema(&conn)?;
         if auto_vacuum_state == AutoVacuumState::Ready {
             Self::cleanup_abandoned_staging_conn(&conn)?;
+            if let Err(error) = Self::migrate_asset_owners(&conn) {
+                eprintln!("event=asset_migration_deferred error={error}");
+            }
         } else {
             eprintln!("event=cache_staging_cleanup_deferred reason=auto_vacuum_disk_full");
         }
@@ -244,6 +254,7 @@ impl TileCache {
                 pinned_bytes,
                 real_region_cache: 0,
                 regions_dirty: true,
+                categories: [None; 2],
             }),
             db_path: path.to_path_buf(),
             disk_pressure_events: AtomicU64::new(0),
@@ -252,19 +263,26 @@ impl TileCache {
     }
 
     /// A cheap database probe used by the HTTP and container healthchecks.
+    pub(crate) fn reader(&self) -> rusqlite::Result<Connection> {
+        Connection::open_with_flags(&self.db_path, OpenFlags::SQLITE_OPEN_READ_ONLY)
+    }
+
+    pub fn integrity(&self) -> rusqlite::Result<bool> {
+        let result: String = self
+            .reader()?
+            .query_row("PRAGMA integrity_check(1)", [], |row| row.get(0))?;
+        Ok(result == "ok")
+    }
+
     pub fn probe(&self) -> rusqlite::Result<()> {
-        let inner = self.lock();
-        let version: i64 = inner
-            .conn
-            .pragma_query_value(None, "user_version", |row| row.get(0))?;
+        let conn = self.reader()?;
+        let version: i64 = conn.pragma_query_value(None, "user_version", |row| row.get(0))?;
         if version != SCHEMA_VERSION {
             return Err(rusqlite::Error::InvalidQuery);
         }
-        inner
-            .conn
-            .query_row("SELECT EXISTS(SELECT 1 FROM tiles LIMIT 1)", [], |_row| {
-                Ok(())
-            })
+        conn.query_row("SELECT EXISTS(SELECT 1 FROM tiles LIMIT 1)", [], |_row| {
+            Ok(())
+        })
     }
 
     /// Available bytes on the filesystem containing the cache database.
@@ -376,6 +394,9 @@ impl TileCache {
             )?;
             conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
         }
+        if !conn.column_exists(None, "tiles", "max_age")? {
+            conn.execute_batch("ALTER TABLE tiles ADD COLUMN max_age INTEGER")?;
+        }
         // Speeds the age sweep and the LRU window without a schema-version wipe: created on every open
         // so an existing cache gains it. Partial on pinned = 0 because only scroll rows are swept or
         // LRU-evicted, which also bounds the index write cost on pinned writes.
@@ -400,6 +421,48 @@ impl TileCache {
             );",
         )?;
         Ok(())
+    }
+
+    // Through 0.10 every saved region shared a single set of style assets. Transfer each
+    // style's pins to all regions that use its namespace. Leave unmatched legacy pins intact.
+    fn migrate_asset_owners(conn: &Connection) -> rusqlite::Result<()> {
+        let old = crate::state::BASEMAP_ASSETS_REGION_ID;
+        let tx = conn.unchecked_transaction()?;
+        let namespaces = tx
+            .prepare("SELECT DISTINCT source FROM region_tiles WHERE region_id=?1")?
+            .query_map([old], |r| r.get::<_, String>(0))?
+            .filter_map(|source| {
+                source
+                    .ok()?
+                    .split_inclusive(':')
+                    .take(3)
+                    .collect::<String>()
+                    .strip_prefix("style:")
+                    .map(|suffix| format!("style:{suffix}"))
+            })
+            .collect::<std::collections::HashSet<_>>();
+        for prefix in namespaces {
+            let owners = tx
+                .prepare(
+                    "SELECT DISTINCT region_id FROM region_tiles
+                WHERE substr(source,1,length(?1))=?1 AND instr(region_id,':')=0 AND region_id!=?2",
+                )?
+                .query_map(params![prefix, old], |r| r.get::<_, String>(0))?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+            if owners.is_empty() {
+                continue;
+            }
+            for owner in owners {
+                tx.execute("INSERT OR IGNORE INTO region_tiles(region_id,source,z,x,y)
+                    SELECT ?1,source,z,x,y FROM region_tiles WHERE region_id=?2 AND substr(source,1,length(?3))=?3",
+                    params![crate::warm::asset_owner(Some(&owner)),old,prefix])?;
+            }
+            tx.execute(
+                "DELETE FROM region_tiles WHERE region_id=?1 AND substr(source,1,length(?2))=?2",
+                params![old, prefix],
+            )?;
+        }
+        tx.commit()
     }
 
     /// Store one validated learned style. The caller enforces the document and entry-count bounds.
@@ -501,7 +564,10 @@ impl TileCache {
                 eprintln!("event=cache_auto_vacuum_deferred reason=disk_full");
                 return Ok(AutoVacuumState::Deferred);
             }
-            Err(error) => return Err(error),
+            Err(error) => {
+                eprintln!("event=cache_auto_vacuum_deferred error={error}");
+                return Ok(AutoVacuumState::Deferred);
+            }
         }
         let migrated: i64 = conn.pragma_query_value(None, "auto_vacuum", |row| row.get(0))?;
         if migrated != 2 {
@@ -536,6 +602,7 @@ impl TileCache {
             |row| row.get(0),
         )?;
         inner.regions_dirty = true;
+        inner.categories = [None; 2];
         Ok(())
     }
 
@@ -621,7 +688,7 @@ impl TileCache {
         let result = inner
             .conn
             .query_row(
-                "SELECT content_type, strong_etag, upstream_validator, status, fetched_at, last_access, bytes, blob
+                "SELECT content_type, strong_etag, upstream_validator, status, fetched_at, last_access, bytes, blob, max_age
                  FROM tiles WHERE source = ?1 AND z = ?2 AND x = ?3 AND y = ?4",
                 params![source, z, x, y],
                 |r| {
@@ -629,7 +696,7 @@ impl TileCache {
                     Ok(CachedTile {
                         content_type: r.get(0)?,
                         strong_etag: r.get(1)?,
-                        upstream_validator: r.get(2)?,
+                        upstream_validator: r.get(2)?, max_age:r.get(8)?,
                         status: r.get(3)?,
                         fetched_at: r.get(4)?,
                         last_access: r.get(5)?,
@@ -682,6 +749,9 @@ impl TileCache {
             Some((b, p)) => (b, p == 1),
             None => (0, false),
         };
+        if tile.status != 200 && was_pinned {
+            return Ok(PutOutcome::Degraded);
+        }
         if !self.has_disk_headroom_conn(&inner.conn, tile.bytes - old_bytes) {
             self.record_disk_pressure();
             return Ok(PutOutcome::Degraded);
@@ -694,11 +764,11 @@ impl TileCache {
         let effective_pinned = pinned || was_pinned;
         let result = inner.conn.execute(
             "INSERT OR REPLACE INTO tiles
-             (source, z, x, y, content_type, strong_etag, upstream_validator, status, fetched_at, last_access, bytes, blob, pinned)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
+             (source, z, x, y, content_type, strong_etag, upstream_validator, status, fetched_at, last_access, bytes, blob, pinned,max_age)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13,?14)",
             params![
                 source, z, x, y, tile.content_type, tile.strong_etag, tile.upstream_validator,
-                tile.status, tile.fetched_at, now, tile.bytes, tile.blob.as_deref(), effective_pinned as i64
+                tile.status, tile.fetched_at, now, tile.bytes, tile.blob.as_deref(), effective_pinned as i64,tile.max_age
             ],
         );
         match result {
@@ -708,6 +778,7 @@ impl TileCache {
                     inner.pinned_bytes += tile.bytes - if was_pinned { old_bytes } else { 0 };
                     // A pinned tile's bytes changed, so a real-region sum that includes it is now stale.
                     inner.regions_dirty = true;
+                    inner.categories = [None; 2];
                 }
                 Ok(PutOutcome::Stored)
             }
@@ -917,7 +988,7 @@ impl TileCache {
         }
         let base = inner.total_bytes;
         let pinned_base = inner.pinned_bytes;
-        let category_base = Self::category_bytes_conn(&inner.conn, region_id)?;
+        let category_base = Self::category_total(&mut inner, region_id)?;
         let mut added = 0i64;
         let mut reported_added = 0i64;
         let mut pinned_added = 0i64;
@@ -928,12 +999,15 @@ impl TileCache {
         let applied = (|| {
             let tx = inner.conn.unchecked_transaction()?;
             for r in rows {
-                let prev: Option<(i64, i64)> = tx.query_row(
-                    "SELECT bytes, pinned FROM tiles WHERE source = ?1 AND z = ?2 AND x = ?3 AND y = ?4",
-                    params![r.source, r.z, r.x, r.y], |row| Ok((row.get(0)?, row.get(1)?)),
+                let prev: Option<(i64, i64,i64)> = tx.query_row(
+                    "SELECT bytes, pinned,status FROM tiles WHERE source = ?1 AND z = ?2 AND x = ?3 AND y = ?4",
+                    params![r.source, r.z, r.x, r.y], |row| Ok((row.get(0)?, row.get(1)?,row.get(2)?)),
                 ).optional()?;
-                let old_bytes = prev.map(|(b, _)| b).unwrap_or(0);
-                let was_pinned = prev.map(|(_, p)| p == 1).unwrap_or(false);
+                if r.tile.status != 200 && prev.is_some_and(|(_, _, status)| status == 200) {
+                    return Err(rusqlite::Error::InvalidQuery);
+                }
+                let old_bytes = prev.map(|(b, _, _)| b).unwrap_or(0);
+                let was_pinned = prev.map(|(_, p, _)| p == 1).unwrap_or(false);
                 let delta = r.tile.bytes - old_bytes;
                 let was_in_category = Self::key_in_category_conn(
                     &tx,
@@ -960,11 +1034,11 @@ impl TileCache {
                 }
                 tx.execute(
                     "INSERT OR REPLACE INTO tiles
-                     (source, z, x, y, content_type, strong_etag, upstream_validator, status, fetched_at, last_access, bytes, blob, pinned)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, 1)",
+                     (source, z, x, y, content_type, strong_etag, upstream_validator, status, fetched_at, last_access, bytes, blob, pinned,max_age)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, 1,?13)",
                     params![
                         r.source, r.z, r.x, r.y, r.tile.content_type, r.tile.strong_etag, r.tile.upstream_validator,
-                        r.tile.status, r.tile.fetched_at, now, r.tile.bytes, r.tile.blob.as_deref()
+                        r.tile.status, r.tile.fetched_at, now, r.tile.bytes, r.tile.blob.as_deref(),r.tile.max_age
                     ],
                 )?;
                 if let Some(rid) = region_id {
@@ -1005,10 +1079,15 @@ impl TileCache {
         inner.pinned_bytes = pinned_base + pinned_added;
         // The batch pinned rows and recorded region_tiles rows, so the real-region memo is stale.
         inner.regions_dirty = true;
+        inner.categories = [None; 2];
+        if let Some(id) = region_id {
+            inner.categories[Self::category(id)] = Some(category_base + category_added);
+        }
         Ok(PutManyOutcome {
             stored,
             bytes_added: reported_added,
             capped,
+            disk_pressure: false,
         })
     }
 
@@ -1041,9 +1120,28 @@ impl TileCache {
         if !was_pinned {
             inner.pinned_bytes += tile_bytes;
         }
-        // A pin changes region_tiles membership (or re-pins), so the real-region memo is now stale.
         inner.regions_dirty = true;
         Ok(())
+    }
+
+    fn category(id: &str) -> usize {
+        usize::from(
+            id == crate::state::POSITION_WARM_REGION_ID
+                || id.starts_with(POSITION_STAGING_REGION_PREFIX),
+        )
+    }
+
+    fn category_total(inner: &mut Inner, id: Option<&str>) -> rusqlite::Result<i64> {
+        let Some(id) = id else {
+            return Ok(inner.pinned_bytes);
+        };
+        let index = Self::category(id);
+        if let Some(bytes) = inner.categories[index] {
+            return Ok(bytes);
+        }
+        let bytes = Self::category_bytes_conn(&inner.conn, Some(id))?;
+        inner.categories[index] = Some(bytes);
+        Ok(bytes)
     }
 
     fn category_bytes_conn(conn: &Connection, region_id: Option<&str>) -> rusqlite::Result<i64> {
@@ -1206,13 +1304,13 @@ impl TileCache {
         let Some((status, fetched_at, tile_bytes, was_pinned)) = row else {
             return Ok(FreshPinOutcome::MissingOrStale);
         };
-        let fresh = status == 200 && now - fetched_at < fresh_secs;
+        let fresh = status == 200 && tile_bytes > 0 && now - fetched_at < fresh_secs;
         let neg = status != 200 && now - fetched_at < negative_ttl_secs;
         if !fresh && !neg {
             return Ok(FreshPinOutcome::MissingOrStale);
         }
         let in_category = Self::key_in_category_conn(&inner.conn, key, region_id)?;
-        let category_bytes = Self::category_bytes_conn(&inner.conn, region_id)?;
+        let category_bytes = Self::category_total(&mut inner, region_id)?;
         if !in_category && tile_bytes > 0 && category_bytes + tile_bytes > budgets.category_bytes {
             return Ok(FreshPinOutcome::Capped);
         }
@@ -1221,6 +1319,10 @@ impl TileCache {
             return Ok(FreshPinOutcome::Capped);
         }
         Self::pin_locked(&mut inner, key, region_id, was_pinned, tile_bytes)?;
+        if let Some(id) = region_id {
+            inner.categories[Self::category(id)] =
+                Some(category_bytes + if in_category { 0 } else { tile_bytes });
+        }
         Ok(FreshPinOutcome::Pinned)
     }
 
@@ -1246,11 +1348,15 @@ impl TileCache {
         };
         let was_pinned = pinned == 1;
         let in_category = Self::key_in_category_conn(&inner.conn, key, region_id)?;
-        let category_bytes = Self::category_bytes_conn(&inner.conn, region_id)?;
+        let category_bytes = Self::category_total(&mut inner, region_id)?;
         if !in_category && tile_bytes > 0 && category_bytes + tile_bytes > budget {
             return Ok(false);
         }
         Self::pin_locked(&mut inner, key, region_id, was_pinned, tile_bytes)?;
+        if let Some(id) = region_id {
+            inner.categories[Self::category(id)] =
+                Some(category_bytes + if in_category { 0 } else { tile_bytes });
+        }
         Ok(true)
     }
 
@@ -1269,8 +1375,12 @@ impl TileCache {
         {
             let tx = inner.conn.unchecked_transaction()?;
             tx.execute(
-                "DELETE FROM region_tiles WHERE region_id = ?1",
-                params![region_id],
+                "DELETE FROM region_tiles WHERE region_id IN (?1,?2,?3)",
+                params![
+                    region_id,
+                    format!("resume:{region_id}"),
+                    crate::warm::asset_owner(Some(region_id))
+                ],
             )?;
             tx.execute(
                 "UPDATE tiles SET pinned = 0 WHERE pinned = 1 AND NOT EXISTS (
@@ -1288,6 +1398,7 @@ impl TileCache {
         )?;
         // Region membership changed, so the real-region memo is stale.
         inner.regions_dirty = true;
+        inner.categories = [None; 2];
         Ok(())
     }
 
@@ -1302,7 +1413,9 @@ impl TileCache {
         cap: i64,
     ) -> rusqlite::Result<bool> {
         let mut inner = self.lock();
-        {
+        // FULL syncs the WAL through this commit, including earlier staged writes.
+        inner.conn.pragma_update(None, "synchronous", "FULL")?;
+        let result = (|| {
             let tx = inner.conn.unchecked_transaction()?;
             for (staging_region_id, target_region_id) in replacements {
                 tx.execute(
@@ -1347,6 +1460,13 @@ impl TileCache {
                 return Ok(false);
             }
             tx.commit()?;
+            Ok::<_, rusqlite::Error>(true)
+        })();
+        if let Err(e) = inner.conn.pragma_update(None, "synchronous", "NORMAL") {
+            self.record_operation_error("restore_sync", None, &e);
+        }
+        if !result? {
+            return Ok(false);
         }
         inner.pinned_bytes = inner.conn.query_row(
             "SELECT COALESCE(SUM(bytes), 0) FROM tiles WHERE pinned = 1",
@@ -1354,6 +1474,7 @@ impl TileCache {
             |row| row.get(0),
         )?;
         inner.regions_dirty = true;
+        inner.categories = [None; 2];
         Ok(true)
     }
 
@@ -1369,15 +1490,17 @@ impl TileCache {
 
     /// Byte totals for every persisted region in one grouped query. This backs the plugin's regions list
     /// and startup reconciliation without one HTTP request and one SQLite query per saved region.
-    pub fn all_region_bytes(&self) -> rusqlite::Result<Vec<(String, i64)>> {
+    pub fn region_summary(&self) -> rusqlite::Result<Vec<RegionSummary>> {
         let inner = self.lock();
         let mut stmt = inner.conn.prepare(
-            "SELECT rt.region_id, COALESCE(SUM(t.bytes), 0)
+            "SELECT rt.region_id, COALESCE(SUM(t.bytes), 0), COUNT(CASE WHEN t.status=200 THEN 1 END), MIN(CASE WHEN t.status=200 THEN t.fetched_at END)
              FROM region_tiles rt JOIN tiles t
              ON rt.source = t.source AND rt.z = t.z AND rt.x = t.x AND rt.y = t.y
              GROUP BY rt.region_id",
         )?;
-        let rows = stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        let rows = stmt.query_map([], |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+        })?;
         rows.collect()
     }
 
@@ -1524,6 +1647,7 @@ mod tests {
         CachedTile {
             content_type: "image/png".into(),
             strong_etag: "etag".into(),
+            max_age: None,
             upstream_validator: None,
             status,
             fetched_at: 0,
@@ -1560,7 +1684,36 @@ mod tests {
             1,
         )
         .unwrap();
-        c.probe().expect("a populated database is healthy");
+        let _writer = c.lock();
+        c.probe()
+            .expect("health reads independently of the cache writer");
+        assert!(c.integrity().unwrap());
+    }
+
+    #[test]
+    fn legacy_assets_migrate_to_matching_region_owners() {
+        let (db, c) = open();
+        let old = crate::state::BASEMAP_ASSETS_REGION_ID;
+        for (source, owner) in [
+            ("style:2:base:vector", "trip"),
+            ("style:2:base:sprite", old),
+        ] {
+            let key = TileKey::new(source, 0, 0, 0);
+            c.put(key, &tile(3, 200, Some(vec![1, 2, 3])), false, 1)
+                .unwrap();
+            c.pin_for_region(key, i64::MAX, Some(owner)).unwrap();
+        }
+        drop(c);
+        let cache = TileCache::open(db.path()).unwrap();
+        assert_eq!(cache.region_bytes(old).unwrap(), 0);
+        assert_eq!(
+            cache
+                .region_bytes(&crate::warm::asset_owner(Some("trip")))
+                .unwrap(),
+            3
+        );
+        cache.delete_region("trip").unwrap();
+        assert_eq!(cache.pinned_bytes(), 0);
     }
 
     #[test]
@@ -2925,6 +3078,7 @@ mod tests {
             PutManyOutcome {
                 stored: 0,
                 bytes_added: 0,
+                disk_pressure: true,
                 capped: true,
             }
         );

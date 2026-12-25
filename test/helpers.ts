@@ -1,3 +1,4 @@
+import { bindAdminRouter } from '../src/shared/admin-gate.js'
 /** Shared test fakes and global cleanup, hoisted so the lifecycle and runtime tests share one definition. */
 
 import { mkdtempSync, rmSync } from 'node:fs'
@@ -75,7 +76,6 @@ export interface Recorder {
    * statusSlot, whenever the question is what the plugin is reporting.
    */
   slotWrites: StatusSlotWrite[]
-  config: { configPath: string }
   /** True once the navigation.position unsubscribe returned by getSelfBus().onValue() is called. */
   positionUnsubCalled: boolean
   positionUnsubCalls: number
@@ -87,7 +87,6 @@ export interface Recorder {
   registerResourceProvider (provider: unknown): void
   get (path: string, handler: unknown): void
   streambundle: { getSelfBus (path?: unknown): { onValue (cb: (value: unknown) => void): () => void } }
-  securityStrategy: { addAdminMiddleware (path: string): void }
 }
 
 export function fakeApp (): Recorder {
@@ -98,7 +97,6 @@ export function fakeApp (): Recorder {
   let positionUnsubCalls = 0
   const app: Recorder = {
     slotWrites: [],
-    config: { configPath: dir },
     // Views over the one record, the same way positionUnsubCalled derives from its own counter, so a
     // write can never reach one of them and miss another.
     get status () { return app.slotWrites.filter((write) => write.type === 'status').map((write) => write.message) },
@@ -113,8 +111,8 @@ export function fakeApp (): Recorder {
     registerResourceProvider () {},
     get () {},
     streambundle: { getSelfBus (_path?: unknown) { return { onValue () { return () => { positionUnsubCalls++ } } } } },
-    securityStrategy: { addAdminMiddleware () {} }
   }
+  bindAdminRouter(app as unknown as ServerAPI, { access () {} })
   return app
 }
 
@@ -230,7 +228,7 @@ export function makeRegionsRouter (): { routes: RecordedRoute[], router: Regions
     post (path, handler) { routes.push({ method: 'POST', path, handler }) },
     delete (path, handler) { routes.push({ method: 'DELETE', path, handler }) }
   }
-  return { routes, router }
+  return { routes, router: Object.assign(router, { use () {}, route () {} }) }
 }
 
 interface ReadinessRes {

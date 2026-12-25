@@ -9,6 +9,7 @@ const OTHER_RESPONSES = {
   404: 'No such chart, region, source, or job, or the feature is switched off.',
   304: 'Not changed since the copy the client holds.',
   409: 'The current state refuses the request, such as a provider conflict or an active download.',
+  422: 'Archive unavailable, incompatible or over budget.',
   416: 'The requested byte range lies outside the file.',
   429: 'The container is at its download job limit.',
   500: 'The plugin could not save its state, or the route failed unexpectedly.',
@@ -76,6 +77,11 @@ const ROUTES: Array<[Method, string, string, string, RouteDetails?]> = [
     body: { properties: { ttlDays: { type: 'integer', minimum: 0, maximum: 365 } }, required: ['ttlDays'] }
   }],
   ['post', '/api/cache/clear-scroll', CACHE, 'Delete every tile that no saved region pins.', { others: [502, 503] }],
+  ['post', '/api/regions/{id}/export', REGIONS, 'Write a portable archive on the cache volume.', { others: [404, 409, 422, 502, 503] }],
+  ['post', '/api/regions/import', REGIONS, 'Restore a region from a trusted archive on the cache volume.', { body: { properties: { archive: { type: 'string', format: 'uuid' } }, required: ['archive'] }, others: [400, 409, 422, 500, 502, 503, 507] }],
+  ['get', '/api/sources', REGIONS, 'List chart sources eligible for download.'],
+  ['post', '/api/cache/integrity', CACHE, 'Check SQLite integrity without changing the cache.', { others: [502, 503] }],
+  ['post', '/api/regions/{id}/cancel', REGIONS, 'Cancel an active download and keep completed work.', { success: { 204: 'Cancellation requested.' }, others: [404, 409, 502, 503] }],
   ['get', '/api/regions', REGIONS, 'List the saved regions.', { others: [500] }],
   ['post', '/api/regions', REGIONS, 'Save a region and start downloading it.', {
     success: { 200: 'Saved, and the download started.', 202: 'Saved. The download was accepted, and its job is still being recovered.' },

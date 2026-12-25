@@ -23,7 +23,7 @@ function describePlugin (): { document: OpenApiDocument, mounted: string[] } {
   const record = (method: string) => (path: string) => {
     mounted.push(`${method} ${path.replace(/:(\w+)/g, '{$1}').replace(/\*/g, '{path}')}`)
   }
-  plugin.registerWithRouter?.({ get: record('get'), post: record('post'), delete: record('delete') } as never)
+  plugin.registerWithRouter?.({ use () {}, route () {}, get: record('get'), post: record('post'), delete: record('delete') } as never)
   return { document: plugin.getOpenApi?.() as OpenApiDocument, mounted }
 }
 
